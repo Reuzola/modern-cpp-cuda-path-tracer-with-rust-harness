@@ -1,11 +1,11 @@
 #pragma once
 #include "pt/geometry/top_level_bvh.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/scalar.hpp"
 #include <optional>
 
 namespace pt {
 
-class Material;
 class Ray;
 class Sampler;
 class Interval;
@@ -14,7 +14,7 @@ struct HitRecord;
 class ConstantMedium final {
 public:
     // The boundary is a tree of its own, never part of the world: a volume is not a surface.
-    ConstantMedium(TopLevelBvh boundary, Float density, const Material* phase_function);
+    ConstantMedium(TopLevelBvh boundary, Float density, MaterialRef phase_function);
 
     // The distance along r to a scattering event inside ray_t, or nothing when the ray misses the volume or crosses
     // its part of ray_t unscattered. Draws once whenever that part is not empty. Fills no record: a nearer event, in
@@ -27,7 +27,7 @@ public:
 private:
     TopLevelBvh boundary_;
     Float neg_inv_density_{};
-    const Material* phase_function_;
+    MaterialRef phase_function_{};
 };
 
 } // namespace pt

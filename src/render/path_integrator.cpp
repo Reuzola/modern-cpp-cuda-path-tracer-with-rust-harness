@@ -3,6 +3,7 @@
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -31,7 +32,7 @@ struct Bounce {
     Color weight;
 };
 
-[[nodiscard]] std::optional<Bounce> sample_diffuse(const Pdf& pdf, const Point3& origin, const Vec3& incoming,
+[[nodiscard]] std::optional<Bounce> sample_diffuse(const MaterialStore& materials, const Pdf& pdf, const Point3& origin, const Vec3& incoming,
                                                    const HitRecord& rec, const Color& attenuation, Sampler& sampler) {
     const Vec3 direction = pdf.generate(sampler);
     const Float pdf_value = pdf.value(direction);
@@ -41,14 +42,14 @@ struct Bounce {
     // pixel NaN for good. The path ends here and keeps what it has gathered.
     if (!(pdf_value > 0)) return std::nullopt;
 
-    const Float scattering_pdf = rec.mat->scattering_pdf(incoming, rec, direction);
+    const Float scattering_pdf = materials.scattering_pdf(rec.mat, incoming, rec, direction);
 
     // The densities divide as scalars first: a pdf that matches the material gives about one, and the colour is scaled once.
     return Bounce{.origin = origin, .direction = direction, .weight = attenuation * (scattering_pdf / pdf_value)};
 }
 
-[[nodiscard]] std::optional<Bounce> sample_bounce(const Vec3& incoming, const HitRecord& rec, const ScatterRecord& sr,
-                                                  const ImportanceTargets& targets, Sampler& sampler) {
+[[nodiscard]] std::optional<Bounce> sample_bounce(const MaterialStore& materials, const Vec3& incoming, const HitRecord& rec,
+                                                  const ScatterRecord& sr, const ImportanceTargets& targets, Sampler& sampler) {
     // clang-format off
     return std::visit(Overloaded{
         [&](const SpecularBounce& sb) -> std::optional<Bounce> {
@@ -63,11 +64,11 @@ struct Bounce {
             // share this one point - a light judged from anywhere else misjudges its own cone.
             const Point3 origin = rec.spawn_origin(rec.geometric_normal);
 
-            if (targets.empty()) return sample_diffuse(surface_pdf, origin, incoming, rec, sr.attenuation, sampler);
+            if (targets.empty()) return sample_diffuse(materials, surface_pdf, origin, incoming, rec, sr.attenuation, sampler);
 
             const SampleablePdf target_pdf(targets, origin);
             const MixturePdf mixed_pdf(surface_pdf, target_pdf);
-            return sample_diffuse(mixed_pdf, origin, incoming, rec, sr.attenuation, sampler);
+            return sample_diffuse(materials, mixed_pdf, origin, incoming, rec, sr.attenuation, sampler);
         },
     }, sr.bounce);
     // clang-format on
@@ -88,16 +89,16 @@ Color PathIntegrator::radiance(Ray ray, Sampler& sampler) const {
             break;
         }
 
-        estimate += throughput * rec.mat->emitted(ray.direction(), rec);
+        estimate += throughput * materials_.emitted(rec.mat, ray.direction(), rec);
 
         // The budget counts segments and this vertex ends the last one: a bounce sampled here
         // would never be traced, so nothing is drawn for it.
         if (depth + 1 == max_depth_) break;
 
-        const std::optional<ScatterRecord> sr = rec.mat->scatter(ray.direction(), rec, sampler);
+        const std::optional<ScatterRecord> sr = materials_.scatter(rec.mat, ray.direction(), rec, sampler);
         if (!sr) break;
 
-        const std::optional<Bounce> bounce = sample_bounce(ray.direction(), rec, *sr, targets_, sampler);
+        const std::optional<Bounce> bounce = sample_bounce(materials_, ray.direction(), rec, *sr, targets_, sampler);
         if (!bounce) break;
 
         throughput *= bounce->weight;

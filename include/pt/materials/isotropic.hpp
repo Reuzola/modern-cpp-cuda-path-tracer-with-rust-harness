@@ -10,16 +10,21 @@ namespace pt {
 
 class Sampler;
 
-class Isotropic final : public Material {
+class Isotropic {
 public:
-    explicit Isotropic(const Texture* tex) : Material(texture_reads_uv(tex)), tex_(tex) {}
+    explicit Isotropic(const Texture* tex) noexcept : tex_(tex) {}
 
-    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const override;
+    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const;
 
-    [[nodiscard]] Float scattering_pdf(const Vec3& incoming, const HitRecord& rec, const Vec3& scattered) const override;
+    [[nodiscard]] Float scattering_pdf(const Vec3& incoming, const HitRecord& rec, const Vec3& scattered) const;
+
+    [[nodiscard]] bool reads_uv() const noexcept { return texture_reads_uv(tex_); }
 
 private:
     const Texture* tex_;
 };
+
+// Fails here, at the type, rather than at whichever store first holds it.
+static_assert(Material<Isotropic>);
 
 } // namespace pt

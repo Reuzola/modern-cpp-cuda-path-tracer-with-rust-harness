@@ -5,6 +5,7 @@
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/triangle.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
@@ -18,7 +19,6 @@
 
 namespace pt {
 
-class Material;
 class Mesh;
 
 // The nearest candidate a query has met so far, in the one shape every kind's test reports: the distance and
@@ -147,7 +147,7 @@ private:
     template <typename Shape>
     struct ShapeArrays {
         std::vector<Shape> shapes;
-        std::vector<const Material*> materials;
+        std::vector<MaterialRef> materials;
     };
 
     // Corners in leaf order for the test; each slot's mesh and triangle index for the attributes of the one that wins.

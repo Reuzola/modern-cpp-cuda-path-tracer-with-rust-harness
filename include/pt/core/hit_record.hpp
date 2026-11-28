@@ -1,12 +1,11 @@
 #pragma once
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/robust.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 
 namespace pt {
-
-class Material;
 
 struct HitRecord {
     Point3 p;
@@ -27,7 +26,9 @@ struct HitRecord {
     // another hit, and a stale margin would leak from it.
     Float spawn_margin{};
     bool front_face{};
-    const Material* mat = nullptr;
+
+    // The material that was met, as a ref into the scene's store: written by the fill, read only by shading.
+    MaterialRef mat{};
 
     // Orientation is decided by the geometric normal; both normals are then stored
     // facing the ray. An interpolated normal near a silhouette can face the ray even

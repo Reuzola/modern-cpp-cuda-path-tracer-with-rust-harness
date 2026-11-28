@@ -31,7 +31,7 @@ RenderSession::RenderSession(const Scene& scene, ThreadPool& pool, const Session
       height_(scene.render.image_height),
       thread_count_(static_cast<int>(pool.worker_count()) + 1),
       camera_(initial.camera, width_, height_),
-      integrator_(scene.world(), scene.media(), scene.importance_targets(), scene.render.background, initial.max_depth),
+      integrator_(scene.world(), scene.media(), scene.materials(), scene.importance_targets(), scene.render.background, initial.max_depth),
       renderer_(camera_, integrator_, with_spp(scene.render, initial.samples_per_pixel), pool),
       acc_(width_, height_),
       epoch_start_(std::chrono::steady_clock::now()),

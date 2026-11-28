@@ -6,6 +6,7 @@
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -39,7 +40,7 @@ const Interval visible{0.0_f, pt::infinity};
 
 // A unit sphere at the origin: every expectation below is about what the
 // transform did to it, never about the sphere itself.
-const Sphere unit_sphere{Point3(0, 0, 0), 1.0_f, nullptr};
+const Sphere unit_sphere{Point3(0, 0, 0), 1.0_f, pt::MaterialRef{}};
 
 // A child placed by `transform`, as a world holds it: one instance over the child's own bottom-level tree.
 [[nodiscard]] TopLevelBvh place(const LevelItem& child, const Transform& transform) {
@@ -115,7 +116,7 @@ TEST_CASE("normals use the inverse transpose under non-uniform scale", "[geometr
 }
 
 TEST_CASE("a rotated instance carries its child around", "[geometry][instance]") {
-    const Sphere off_axis{Point3(0, 0, 5), 1.0_f, nullptr};
+    const Sphere off_axis{Point3(0, 0, 5), 1.0_f, pt::MaterialRef{}};
     const TopLevelBvh turned = place(&off_axis, Transform::rotation_y(90.0_f));
 
     // A quarter turn about +y takes +z to +x.
@@ -145,7 +146,7 @@ TEST_CASE("instances nest, outermost transform last", "[geometry][instance]") {
 }
 
 TEST_CASE("a mirroring transform does not invert orientation", "[geometry][instance]") {
-    const Sphere to_the_right{Point3(3, 0, 5), 1.0_f, nullptr};
+    const Sphere to_the_right{Point3(3, 0, 5), 1.0_f, pt::MaterialRef{}};
     const TopLevelBvh mirrored = place(&to_the_right, Transform::scaling(Vec3(-1, 1, 1)));
 
     HitRecord rec;
@@ -202,7 +203,8 @@ TEST_CASE("an instance adds its own rounding to the margin", "[geometry][instanc
     // a sum whose terms are as large as the translation, so it grows with the
     // translation even though the point itself is exact - doubling the translation
     // doubles it exactly, a product by two being exact.
-    const pt::Mesh child(pt::MeshData{.positions = {Point3(-1, -1, 0), Point3(1, -1, 0), Point3(0, 1, 0)}, .indices = {0, 1, 2}}, nullptr);
+    const pt::Mesh child(pt::MeshData{.positions = {Point3(-1, -1, 0), Point3(1, -1, 0), Point3(0, 1, 0)}, .indices = {0, 1, 2}},
+                         pt::MaterialRef{});
     const TopLevelBvh near_instance = place(&child, Transform::translation(Vec3(1000, 0, 0)));
     const TopLevelBvh far_instance = place(&child, Transform::translation(Vec3(2000, 0, 0)));
 

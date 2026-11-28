@@ -12,6 +12,7 @@
 #include "pt/materials/isotropic.hpp"
 #include "pt/materials/lambertian.hpp"
 #include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/materials/metal.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/sampler.hpp"
@@ -55,12 +56,12 @@ struct LoadContext {
     Scene& scene;
     std::filesystem::path base_dir;
     std::map<std::string, const Texture*> textures;
-    std::map<std::string, const Material*> materials;
+    std::map<std::string, MaterialRef> materials;
     std::map<std::string, SceneNode> objects; // Named objects, as nodes any number of parents may hold
 
     // Keyed by resolved path and material, so the same OBJ under the same material is read and
     // triangulated once. Every placement then holds the same node, which is what lets them share one tree.
-    std::map<std::pair<std::string, const Material*>, const Mesh*> meshes;
+    std::map<std::pair<std::string, MaterialRef>, const Mesh*> meshes;
 };
 
 template <typename Value>
@@ -186,7 +187,7 @@ template <typename Value>
     return it->second;
 }
 
-[[nodiscard]] const Material* find_material(const LoadContext& ctx, const Json& j, std::string_view key) {
+[[nodiscard]] MaterialRef find_material(const LoadContext& ctx, const Json& j, std::string_view key) {
     const std::string& name = read_string(field(j, key));
 
     const auto it = ctx.materials.find(name);
@@ -208,7 +209,7 @@ template <typename Value>
     }
 }
 
-[[nodiscard]] const Mesh* build_mesh(LoadContext& ctx, const std::filesystem::path& path, const Material* mat) {
+[[nodiscard]] const Mesh* build_mesh(LoadContext& ctx, const std::filesystem::path& path, MaterialRef mat) {
     // load_obj reports its own failures as SceneError; the Mesh constructor
     // signals a broken invariant with invalid_argument, which is translated here
     // so that every scene-loading failure leaves this file as one error type.
@@ -226,7 +227,7 @@ void build_medium(const Json& j, LoadContext& ctx) {
     const SceneNode boundary = child_at(j, ctx, "boundary");
     const Float density = read_number(field(j, "density"));
     if (density <= 0) throw SceneError(std::format("Field 'density' must be positive, got {}", density));
-    const Material* phase_function = find_material(ctx, j, "phase_function");
+    const MaterialRef phase_function = find_material(ctx, j, "phase_function");
 
     ctx.scene.add_medium(boundary, density, phase_function);
 }
@@ -240,7 +241,7 @@ void build_medium(const Json& j, LoadContext& ctx) {
         const Float radius = read_number(field(j, "radius"));
         if (radius <= 0) throw SceneError(std::format("Field 'radius' must be positive, got {}", radius));
 
-        const Material* mat = find_material(ctx, j, "material");
+        const MaterialRef mat = find_material(ctx, j, "material");
         if (j.contains("center_end")) {
             const Vec3 center_end = read_vec3(j.at("center_end"));
             result = ctx.scene.create_object<Sphere>(center, center_end, radius, mat);
@@ -251,20 +252,20 @@ void build_medium(const Json& j, LoadContext& ctx) {
         const Vec3 q = read_vec3(field(j, "q"));
         const Vec3 u = read_vec3(field(j, "u"));
         const Vec3 v = read_vec3(field(j, "v"));
-        const Material* mat = find_material(ctx, j, "material");
+        const MaterialRef mat = find_material(ctx, j, "material");
 
         result = ctx.scene.create_object<Quad>(q, u, v, mat);
     } else if (type == "box") {
         const Vec3 a = read_vec3(field(j, "a"));
         const Vec3 b = read_vec3(field(j, "b"));
-        const Material* mat = find_material(ctx, j, "material");
+        const MaterialRef mat = find_material(ctx, j, "material");
 
         result = box(ctx.scene.object_arena(), a, b, mat);
     } else if (type == "mesh") {
         const std::string& filename = read_string(field(j, "filename"));
         if (filename.empty()) throw SceneError("Field 'filename' must not be empty");
 
-        const Material* mat = find_material(ctx, j, "material");
+        const MaterialRef mat = find_material(ctx, j, "material");
         const std::filesystem::path resolved = ctx.base_dir / filename;
 
         std::error_code ec;
@@ -369,7 +370,7 @@ void parse_materials(const Json& doc, LoadContext& ctx) {
     for (const auto& [name, value] : materials.items()) {
         try {
             const std::string& type = read_string(field(value, "type"));
-            const Material* material = nullptr;
+            MaterialRef material{};
 
             if (type == "lambertian") {
                 material = ctx.scene.create_material<Lambertian>(find_texture(ctx, value));

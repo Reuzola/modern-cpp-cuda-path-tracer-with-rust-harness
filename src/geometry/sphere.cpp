@@ -1,6 +1,6 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/core/hit_record.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -101,7 +101,7 @@ std::optional<Float> intersect_sphere(const Ray& r, const Interval& ray_t, const
     return root;
 }
 
-void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, const Material* mat, HitRecord& rec) noexcept {
+void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, MaterialRef mat, HitRecord& rec) noexcept {
     // Recomputed, not passed in: the expression the test used, so the same centre.
     const Point3 center = sphere.center_at(r.time());
     rec.t = t;
@@ -116,9 +116,9 @@ void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, const 
     rec.spawn_margin = gamma(spawn_margin_order) * sphere.radius;
     rec.set_face_normal(r, outward_normal);
 
-    // Coordinates only for a material that reads them: the two inverse trigonometric calls are most of a sphere's
-    // fill, and a solid colour, a metal or a glass never looks at them. Without a material to ask, they are computed.
-    if (mat == nullptr || mat->reads_uv()) {
+    // Coordinates only for a material that reads them: the two inverse trigonometric calls are
+    // most of a sphere's fill, and a solid colour, a metal or a glass never looks at them.
+    if (mat.reads_uv) {
         const auto [u, v] = sphere_uv(outward_normal);
         rec.u = u;
         rec.v = v;
@@ -130,11 +130,12 @@ void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, const 
     rec.mat = mat;
 }
 
-Sphere::Sphere(const Point3& center1, const Point3& center2, Float radius, const Material* mat)
+Sphere::Sphere(const Point3& center1, const Point3& center2, Float radius, MaterialRef mat)
     : shape_{.center = center1, .motion = center2 - center1, .radius = std::fmax(0.0_f, radius)},
       mat_(mat), bbox_(sphere_bounds(shape_)) {}
 
-Sphere::Sphere(const Point3& static_center, Float radius, const Material* mat) : Sphere(static_center, static_center, radius, mat) {}
+Sphere::Sphere(const Point3& static_center, Float radius, MaterialRef mat)
+    : Sphere(static_center, static_center, radius, mat) {}
 
 Aabb Sphere::bounding_box() const { return bbox_; }
 

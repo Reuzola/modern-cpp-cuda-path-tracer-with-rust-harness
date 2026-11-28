@@ -2,6 +2,7 @@
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -260,8 +261,8 @@ TEST_CASE("at exactly equal distance the first accepting object wins", "[support
     // tell them apart.
     const Ray offset{Point3(0.5_f, 0.25_f, 0.0_f), Vec3(0, 0, 1)};
 
-    const pt::Quad first(Point3(-1, -1, 2), Vec3(2, 0, 0), Vec3(0, 2, 0), nullptr);
-    const pt::Quad second(Point3(1, 1, 2), Vec3(-2, 0, 0), Vec3(0, -2, 0), nullptr);
+    const pt::Quad first(Point3(-1, -1, 2), Vec3(2, 0, 0), Vec3(0, 2, 0), pt::MaterialRef{});
+    const pt::Quad second(Point3(1, 1, 2), Vec3(-2, 0, 0), Vec3(0, -2, 0), pt::MaterialRef{});
 
     HittableList list;
     list.add(&first);
@@ -295,8 +296,8 @@ TEST_CASE("a winner without a margin of its own does not inherit one", "[support
     // triangle then displaces it. A triangle's margin is zero - its conservative
     // distance test does that job - and a primitive that skipped writing it would
     // hand the sphere's to the triangle, pushing every spawn from it off by that much.
-    const pt::Sphere far_sphere(Point3(0, 0, 10), 1.0_f, nullptr);
-    const pt_test::Triangle near_triangle(Point3(-1, -1, 2), Point3(1, -1, 2), Point3(0, 1, 2), nullptr);
+    const pt::Sphere far_sphere(Point3(0, 0, 10), 1.0_f, pt::MaterialRef{});
+    const pt_test::Triangle near_triangle(Point3(-1, -1, 2), Point3(1, -1, 2), Point3(0, 1, 2), pt::MaterialRef{});
 
     // Not vacuous: on its own the sphere does leave a margin behind.
     HitRecord sphere_only;

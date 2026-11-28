@@ -1,5 +1,6 @@
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/onb.hpp"
 #include "pt/math/sampler.hpp"
@@ -55,11 +56,11 @@ using pt_test::sphere_measure;
 // of freedom to say anything: the geometry is chosen for the statistics, and
 // the physics it exercises is the same either way.
 [[nodiscard]] Quad wide_quad() {
-    return Quad(Point3(-2.0_f, 1.0_f, -2.0_f), Vec3(4.0_f, 0.0_f, 0.0_f), Vec3(0.0_f, 0.0_f, 4.0_f), nullptr);
+    return Quad(Point3(-2.0_f, 1.0_f, -2.0_f), Vec3(4.0_f, 0.0_f, 0.0_f), Vec3(0.0_f, 0.0_f, 4.0_f), pt::MaterialRef{});
 }
 
 [[nodiscard]] Sphere near_sphere() {
-    return Sphere(Point3(0.0_f, 2.0_f, 0.0_f), 1.0_f, nullptr);
+    return Sphere(Point3(0.0_f, 2.0_f, 0.0_f), 1.0_f, pt::MaterialRef{});
 }
 
 const Point3 shading_point(0.0_f, 0.0_f, 0.0_f);
@@ -227,7 +228,7 @@ TEST_CASE("SampleablePdf turns a sphere into a solid-angle density", "[sampling]
 
 TEST_CASE("ImportanceTargets averages the densities of its members", "[sampling][pdf]") {
     const Quad first = wide_quad();
-    const Sphere second(Point3(0.0_f, -2.0_f, 0.0_f), 1.0_f, nullptr);
+    const Sphere second(Point3(0.0_f, -2.0_f, 0.0_f), 1.0_f, pt::MaterialRef{});
 
     ImportanceTargets targets;
     targets.add(&first);

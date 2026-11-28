@@ -2,6 +2,7 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/triangle.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -44,7 +45,7 @@ void HittableList::add(const pt::Hittable* object) {
     objects_.push_back(object);
 }
 
-Triangle::Triangle(const pt::Point3& v0, const pt::Point3& v1, const pt::Point3& v2, const pt::Material* mat)
+Triangle::Triangle(const pt::Point3& v0, const pt::Point3& v1, const pt::Point3& v2, pt::MaterialRef mat)
     : v0_(v0), v1_(v1), v2_(v2), mat_(mat), bbox_(pt::triangle_bounds(v0, v1, v2)) {}
 
 bool Triangle::hit(const pt::Ray& r, const pt::Interval& ray_t, pt::HitRecord& rec) const {

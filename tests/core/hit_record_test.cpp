@@ -1,5 +1,6 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/quad.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -42,7 +43,7 @@ constexpr int sweep = 8;
 }
 
 [[nodiscard]] Quad tilted_surface(Float scale) {
-    return Quad(surface_corner(scale), surface_u, surface_v, nullptr);
+    return Quad(surface_corner(scale), surface_u, surface_v, pt::MaterialRef{});
 }
 
 // Hits the surface the way a camera does - unit direction, long t - aiming at
@@ -73,10 +74,11 @@ const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 TEST_CASE("a fresh record carries no material and no distance", "[core][hit_record]") {
     const HitRecord rec;
 
-    // The integrator dereferences rec.mat unconditionally after a hit, so the
-    // default has to be the value that crashes loudly rather than one that
-    // happens to point at the previous surface.
-    REQUIRE(rec.mat == nullptr);
+    // A ref has no null to crash on: the default is the ref made without a store,
+    // and the one thing it answers is that uv will be read - the safe answer for
+    // a fill that has nothing to ask.
+    REQUIRE(rec.mat == pt::MaterialRef{});
+    REQUIRE(rec.mat.reads_uv);
     REQUIRE(rec.t == 0.0_f);
     REQUIRE(rec.u == 0.0_f);
     REQUIRE(rec.v == 0.0_f);

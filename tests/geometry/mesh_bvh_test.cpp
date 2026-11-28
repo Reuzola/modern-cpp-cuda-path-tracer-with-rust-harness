@@ -4,6 +4,8 @@
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/geometry/triangle.hpp"
 #include "pt/materials/lambertian.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -49,7 +51,6 @@ const Interval visible{0.0_f, pt::infinity};
 constexpr int rays_per_family = 256;
 
 const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-const pt::Lambertian material{&albedo};
 
 // A wavy grid of shared vertices, so neighbouring triangles' boxes overlap; with vertex normals that
 // differ from the flat ones, so interpolation is visible; and with UVs, so every attribute path runs.
@@ -140,7 +141,6 @@ bool brute_force_hit(const Mesh& mesh, const Ray& r, const Interval& ray_t, HitR
 // A record filled with values no hit produces: a field the tree forgets to write keeps one of these
 // and fails the comparison, where a default-constructed record would hide it behind a matching zero.
 [[nodiscard]] HitRecord poisoned_record() {
-    static const pt::Lambertian stale{&albedo};
     HitRecord rec;
     rec.p = Point3(-7.0_f, -7.0_f, -7.0_f);
     rec.normal = Vec3(-7.0_f, 0.0_f, 0.0_f);
@@ -150,7 +150,7 @@ bool brute_force_hit(const Mesh& mesh, const Ray& r, const Interval& ray_t, HitR
     rec.v = -7.0_f;
     rec.spawn_margin = 0.5_f;
     rec.front_face = false;
-    rec.mat = &stale;
+    rec.mat = pt::MaterialRef{.index = 999, .kind = pt::MaterialKind::isotropic, .reads_uv = false};
     return rec;
 }
 
@@ -227,22 +227,27 @@ void require_tree_matches_mesh(const Mesh& mesh, const BvhBuildSettings& setting
 TEST_CASE("a triangle tree answers exactly like a scan of its mesh", "[geometry][mesh_bvh]") {
     // Build settings change only the tree's shape, so they run on the mesh that exercises every attribute
     // path; the loaded meshes bring the loader's data, which does not depend on the shape.
+    pt::MaterialStore store;
+    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+
     SECTION("a procedural mesh with vertex normals and UVs, under every build path") {
         const BvhBuildSettings settings =
             GENERATE(BvhBuildSettings{}, BvhBuildSettings{.max_leaf_size = 1}, BvhBuildSettings{.depth_limit = 1});
-        const Mesh mesh(wavy_grid(16), &material);
+        const Mesh mesh(wavy_grid(16), material);
         require_tree_matches_mesh(mesh, settings, 41);
     }
 
     SECTION("loaded meshes, which carry whatever attributes their files hold") {
         const std::string filename = GENERATE("unit_cube.obj", "tetrahedron.obj", "icosphere.obj");
-        const Mesh mesh(pt::load_obj(std::filesystem::path(PT_ASSETS_DIR) / filename), &material);
+        const Mesh mesh(pt::load_obj(std::filesystem::path(PT_ASSETS_DIR) / filename), material);
         require_tree_matches_mesh(mesh, BvhBuildSettings{}, 43);
     }
 }
 
 TEST_CASE("a triangle tree's bounds are the union of its triangles", "[geometry][mesh_bvh]") {
-    const Mesh mesh(wavy_grid(8), &material);
+    pt::MaterialStore store;
+    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+    const Mesh mesh(wavy_grid(8), material);
     const TopLevelBvh tree = top_level_of({&mesh});
 
     Aabb expected;
@@ -262,7 +267,9 @@ TEST_CASE("a triangle tree's bounds are the union of its triangles", "[geometry]
 }
 
 TEST_CASE("a miss leaves the caller's record untouched", "[geometry][mesh_bvh]") {
-    const Mesh mesh(wavy_grid(8), &material);
+    pt::MaterialStore store;
+    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+    const Mesh mesh(wavy_grid(8), material);
     const TopLevelBvh tree = top_level_of({&mesh});
 
     // The record is written after traversal, from the winner; a miss has no winner, so nothing at all
@@ -283,7 +290,7 @@ TEST_CASE("a miss leaves the caller's record untouched", "[geometry][mesh_bvh]")
 }
 
 TEST_CASE("an empty mesh builds an empty tree", "[geometry][mesh_bvh]") {
-    const Mesh mesh(MeshData{}, nullptr);
+    const Mesh mesh(MeshData{}, pt::MaterialRef{});
     const TopLevelBvh tree = top_level_of({&mesh});
 
     REQUIRE(tree.topology().nodes.empty());

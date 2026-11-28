@@ -5,7 +5,8 @@
 #include "pt/geometry/primitive_store.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/materials/lambertian.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -38,10 +39,9 @@ using pt_test::require_near;
 
 const Interval visible{0.0_f, pt::infinity};
 
-// Two materials that differ only by address: a record's material then names the mesh it was read from.
+// The albedo every material below shares. The mesh cases add two that differ only by index: a record's material
+// then names the mesh it was read from.
 const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-const pt::Lambertian material_a{&albedo};
-const pt::Lambertian material_b{&albedo};
 
 // One triangle per centre, all in the plane z = 5 and three units apart along x, so a ray straight up +z
 // through a centre meets that triangle and no other. Every vertex carries the same uv, which makes the
@@ -70,7 +70,7 @@ const pt::Lambertian material_b{&albedo};
 
 struct Expected {
     std::uint32_t slot{};
-    const pt::Material* mat = nullptr;
+    pt::MaterialRef mat{};
     Float uv{};
 };
 
@@ -95,8 +95,11 @@ void require_hit_reads(const PrimitiveStore& store, const pt::BvhNode& leaf, Flo
 } // namespace
 
 TEST_CASE("each triangle reads its attributes from the mesh it came from", "[geometry][primitive_store]") {
-    const Mesh mesh_a(triangles_at({0.0_f, 6.0_f}, 0.25_f), &material_a);
-    const Mesh mesh_b(triangles_at({3.0_f}, 0.75_f), &material_b);
+    pt::MaterialStore materials;
+    const pt::MaterialRef material_a = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material_b = materials.add(pt::Lambertian{&albedo});
+    const Mesh mesh_a(triangles_at({0.0_f, 6.0_f}, 0.25_f), material_a);
+    const Mesh mesh_b(triangles_at({3.0_f}, 0.75_f), material_b);
 
     PrimitiveStore store;
     const std::uint32_t a = store.add_mesh(mesh_a);
@@ -109,14 +112,17 @@ TEST_CASE("each triangle reads its attributes from the mesh it came from", "[geo
     REQUIRE(store.add_triangle(a, 1) == 2U);
 
     const pt::BvhNode leaf = leaf_over(3);
-    require_hit_reads(store, leaf, 0.0_f, {.slot = 0, .mat = &material_a, .uv = 0.25_f});
-    require_hit_reads(store, leaf, 3.0_f, {.slot = 1, .mat = &material_b, .uv = 0.75_f});
-    require_hit_reads(store, leaf, 6.0_f, {.slot = 2, .mat = &material_a, .uv = 0.25_f});
+    require_hit_reads(store, leaf, 0.0_f, {.slot = 0, .mat = material_a, .uv = 0.25_f});
+    require_hit_reads(store, leaf, 3.0_f, {.slot = 1, .mat = material_b, .uv = 0.75_f});
+    require_hit_reads(store, leaf, 6.0_f, {.slot = 2, .mat = material_a, .uv = 0.25_f});
 }
 
 TEST_CASE("a mesh registered after the first triangles leaves those on their own mesh", "[geometry][primitive_store]") {
-    const Mesh mesh_a(triangles_at({0.0_f}, 0.25_f), &material_a);
-    const Mesh mesh_b(triangles_at({3.0_f}, 0.75_f), &material_b);
+    pt::MaterialStore materials;
+    const pt::MaterialRef material_a = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material_b = materials.add(pt::Lambertian{&albedo});
+    const Mesh mesh_a(triangles_at({0.0_f}, 0.25_f), material_a);
+    const Mesh mesh_b(triangles_at({3.0_f}, 0.75_f), material_b);
 
     PrimitiveStore store;
     const std::uint32_t a = store.add_mesh(mesh_a);
@@ -128,16 +134,19 @@ TEST_CASE("a mesh registered after the first triangles leaves those on their own
     REQUIRE(store.add_triangle(b, 0) == 1U);
 
     const pt::BvhNode leaf = leaf_over(2);
-    require_hit_reads(store, leaf, 0.0_f, {.slot = 0, .mat = &material_a, .uv = 0.25_f});
-    require_hit_reads(store, leaf, 3.0_f, {.slot = 1, .mat = &material_b, .uv = 0.75_f});
+    require_hit_reads(store, leaf, 0.0_f, {.slot = 0, .mat = material_a, .uv = 0.25_f});
+    require_hit_reads(store, leaf, 3.0_f, {.slot = 1, .mat = material_b, .uv = 0.75_f});
 }
 
 TEST_CASE("a report replaces the whole record, its kind included", "[geometry][primitive_store]") {
     // A sphere straight ahead at nine and a triangle in front of it at five: two leaves of two kinds, met in an
     // order a traversal can meet them. The second report has to replace the first entirely - a kind left over
     // from the sphere would send the fill to the sphere's arrays with the triangle's slot and parameters.
-    const pt::Sphere ball{Point3(0, 0, 10), 1.0_f, &material_b};
-    const Mesh mesh(triangles_at({0.0_f}, 0.25_f), &material_a);
+    pt::MaterialStore materials;
+    const pt::MaterialRef material_a = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material_b = materials.add(pt::Lambertian{&albedo});
+    const pt::Sphere ball{Point3(0, 0, 10), 1.0_f, material_b};
+    const Mesh mesh(triangles_at({0.0_f}, 0.25_f), material_a);
 
     PrimitiveStore store;
     REQUIRE(store.add_sphere(ball) == 0U);
@@ -165,7 +174,7 @@ TEST_CASE("a report replaces the whole record, its kind included", "[geometry][p
 
     HitRecord rec;
     store.fill(hit, up, rec);
-    REQUIRE(rec.mat == &material_a);
+    REQUIRE(rec.mat == material_a);
     require_near(rec.u, 0.25_f);
 
     // The other order: the sphere comes second and farther, so it does not report and the triangle stays.
@@ -178,10 +187,12 @@ TEST_CASE("a report replaces the whole record, its kind included", "[geometry][p
 TEST_CASE("a sphere's coordinates are filled only for a material that reads them", "[geometry][primitive_store]") {
     // Three copies of one sphere, met at (0, 0, 9) where the outward normal is -z: u = 0.75, v = 0.5 on its map.
     const pt_test::ProbeTexture probe{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    const pt::Lambertian textured{&probe};
-    const pt::Sphere mapped{Point3(0, 0, 10), 1.0_f, &textured};
-    const pt::Sphere plain{Point3(0, 0, 10), 1.0_f, &material_a};
-    const pt::Sphere bare{Point3(0, 0, 10), 1.0_f, nullptr};
+    pt::MaterialStore materials;
+    const pt::MaterialRef textured = materials.add(pt::Lambertian{&probe});
+    const pt::MaterialRef solid = materials.add(pt::Lambertian{&albedo});
+    const pt::Sphere mapped{Point3(0, 0, 10), 1.0_f, textured};
+    const pt::Sphere plain{Point3(0, 0, 10), 1.0_f, solid};
+    const pt::Sphere bare{Point3(0, 0, 10), 1.0_f, pt::MaterialRef{}};
 
     PrimitiveStore store;
     REQUIRE(store.add_sphere(mapped) == 0U);
@@ -207,7 +218,7 @@ TEST_CASE("a sphere's coordinates are filled only for a material that reads them
     REQUIRE(skipped.u == 0.0_f);
     REQUIRE(skipped.v == 0.0_f);
 
-    // Nothing to ask: computed, as the safe answer.
+    // A ref made without a store says yes: computed, as the safe answer.
     const HitRecord unasked = record_of(2);
     require_near(unasked.u, 0.75_f);
     require_near(unasked.v, 0.5_f);

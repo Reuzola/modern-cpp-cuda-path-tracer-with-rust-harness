@@ -1,5 +1,6 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/quad.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -31,7 +32,7 @@ const Interval visible{0.0_f, pt::infinity};
 
 // A 2x2 square in the plane z = 2, spanning [-1, 1] on both axes. Its normal is
 // +z and its area is 4, which keeps the PDF arithmetic below exact.
-const Quad square{Point3(-1, -1, 2), Vec3(2, 0, 0), Vec3(0, 2, 0), nullptr};
+const Quad square{Point3(-1, -1, 2), Vec3(2, 0, 0), Vec3(0, 2, 0), pt::MaterialRef{}};
 
 const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
@@ -121,7 +122,7 @@ TEST_CASE("the quad's interval test is open at both ends", "[geometry][quad]") {
 
 TEST_CASE("uv uses the quad's own basis even when it is not orthogonal", "[geometry][quad]") {
     // A sheared parallelogram in z = 0: u along +x, v leaning over it.
-    const Quad sheared{Point3(0, 0, 0), Vec3(2, 0, 0), Vec3(1, 2, 0), nullptr};
+    const Quad sheared{Point3(0, 0, 0), Vec3(2, 0, 0), Vec3(1, 2, 0), pt::MaterialRef{}};
 
     // q + 0.5*u + 0.25*v = (1.25, 0.5, 0).
     HitRecord rec;
@@ -216,7 +217,7 @@ TEST_CASE("a hit point is rebuilt from the quad's own basis", "[geometry][quad]"
     const Point3 q(-1, -1, 2);
     const Vec3 u(2, 0.3_f, 0.7_f);
     const Vec3 v(0.3_f, 2, -0.4_f);
-    const Quad tilted{q, u, v, nullptr};
+    const Quad tilted{q, u, v, pt::MaterialRef{}};
     const Vec3 n = unit_vector(cross(u, v));
 
     const double bound = 4.0 * pt_test::widen(std::numeric_limits<pt::Float>::epsilon()) * 6.0;
@@ -246,7 +247,7 @@ TEST_CASE("a quad's distance test is relative, so it needs no spawn margin", "[g
 
     // Relative, not an epsilon: a genuine hit a ten-thousandth of a unit away is still found. A fixed
     // threshold of the kind a margin amounts to would have lost it.
-    const Quad floor{Point3(-1, -1, 0), Vec3(2, 0, 0), Vec3(0, 2, 0), nullptr};
+    const Quad floor{Point3(-1, -1, 0), Vec3(2, 0, 0), Vec3(0, 2, 0), pt::MaterialRef{}};
     REQUIRE(floor.hit(Ray(Point3(0.25_f, 0.25_f, 1.0e-4_f), Vec3(0, 0, -1)), visible, rec));
     require_near(rec.t, 1.0e-4_f, 1.0e-8);
 }

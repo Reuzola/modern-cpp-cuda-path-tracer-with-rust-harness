@@ -2,6 +2,7 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/io/color.hpp"
 #include "pt/materials/lambertian.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -62,7 +63,7 @@ TEST_CASE("the engine and the test binary agree on the scalar type", "[smoke][co
     //
     // Values chosen to be exact in both float and double, and compared exactly:
     // a layout mismatch does not produce a small error.
-    const pt::Sphere sphere{pt::Point3(2, -4, 8), 1.0_f, nullptr};
+    const pt::Sphere sphere{pt::Point3(2, -4, 8), 1.0_f, pt::MaterialRef{}};
     const pt::Aabb box = sphere.bounding_box();
 
     REQUIRE(box.x.min == 1.0_f);
@@ -107,8 +108,8 @@ TEST_CASE("every engine layer is linked into the test binary", "[smoke][config]"
 
     REQUIRE(pt::log_level() == pt::LogLevel::info);                                                                  // util
     REQUIRE(pt::Vec3::random(sampler).length_squared() >= 0.0_f);                                                    // math
-    REQUIRE(pt::HitRecord{}.mat == nullptr);                                                                         // core
-    REQUIRE(pt::Sphere(pt::Point3(0, 0, 0), 1.0_f, nullptr).bounding_box().x.size() > 0.0_f);                        // geometry
+    REQUIRE(pt::HitRecord{}.mat == pt::MaterialRef{});                                                               // core
+    REQUIRE(pt::Sphere(pt::Point3(0, 0, 0), 1.0_f, pt::MaterialRef{}).bounding_box().x.size() > 0.0_f);              // geometry
     REQUIRE(pt::SolidColor(pt::Color(1, 1, 1)).value(0, 0, pt::Point3(0, 0, 0)).r() == 1.0_f);                       // textures
     REQUIRE(pt::Lambertian(nullptr).scattering_pdf(pt::Vec3(0, 0, 1), pt::HitRecord{}, pt::Vec3(0, 0, 1)) == 0.0_f); // materials
     REQUIRE(pt::SpherePdf{}.value(pt::Vec3(0, 0, 1)) > 0.0_f);                                                       // sampling

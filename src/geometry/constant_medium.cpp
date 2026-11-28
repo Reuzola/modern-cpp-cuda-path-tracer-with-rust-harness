@@ -1,6 +1,7 @@
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -13,7 +14,7 @@
 
 namespace pt {
 
-ConstantMedium::ConstantMedium(TopLevelBvh boundary, Float density, const Material* phase_function)
+ConstantMedium::ConstantMedium(TopLevelBvh boundary, Float density, MaterialRef phase_function)
     : boundary_(std::move(boundary)), neg_inv_density_(-1.0_f / density), phase_function_(phase_function) {}
 
 std::optional<Float> ConstantMedium::sample_distance(const Ray& r, const Interval& ray_t, Sampler& sampler) const {

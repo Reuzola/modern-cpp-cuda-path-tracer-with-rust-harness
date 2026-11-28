@@ -1,16 +1,13 @@
 #pragma once
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/vec3.hpp"
 #include <span>
 #include <vector>
-
-namespace pt {
-class Material;
-} // namespace pt
 
 // Brute-force references the trees are tested against. The engine uses neither: a test asks a tree and one
 // of these the same question and requires the same answer, bit for bit.
@@ -44,7 +41,7 @@ private:
 // barycentrics as uv. That match is what lets a tree over a mesh be compared with a scan over these.
 class Triangle final : public pt::Hittable {
 public:
-    Triangle(const pt::Point3& v0, const pt::Point3& v1, const pt::Point3& v2, const pt::Material* mat);
+    Triangle(const pt::Point3& v0, const pt::Point3& v1, const pt::Point3& v2, pt::MaterialRef mat);
 
     [[nodiscard]] bool hit(const pt::Ray& r, const pt::Interval& ray_t, pt::HitRecord& rec) const override;
 
@@ -54,7 +51,7 @@ private:
     pt::Point3 v0_;
     pt::Point3 v1_;
     pt::Point3 v2_;
-    const pt::Material* mat_ = nullptr;
+    pt::MaterialRef mat_{};
     pt::Aabb bbox_;
 };
 

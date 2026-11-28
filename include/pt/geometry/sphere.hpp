@@ -2,6 +2,7 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/core/sampleable.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -11,8 +12,6 @@
 #include <type_traits>
 
 namespace pt {
-
-class Material;
 
 // What a sphere's intersection test reads, and all it reads: trivially copyable, so a set can
 // lay these out in leaf order and a device buffer can hold them as they are.
@@ -34,14 +33,14 @@ static_assert(std::is_trivially_copyable_v<SphereShape>);
 [[nodiscard]] std::optional<Float> intersect_sphere(const Ray& r, const Interval& ray_t, const SphereShape& sphere) noexcept;
 
 // Everything a hit carries beyond its distance, for the one candidate that won.
-void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, const Material* mat, HitRecord& rec) noexcept;
+void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, MaterialRef mat, HitRecord& rec) noexcept;
 
 // One sphere and its material: a scene object, and a target for light sampling.
 class Sphere final : public Hittable, public Sampleable {
 public:
-    Sphere(const Point3& center1, const Point3& center2, Float radius, const Material* mat);
+    Sphere(const Point3& center1, const Point3& center2, Float radius, MaterialRef mat);
 
-    Sphere(const Point3& static_center, Float radius, const Material* mat);
+    Sphere(const Point3& static_center, Float radius, MaterialRef mat);
 
     [[nodiscard]] Aabb bounding_box() const override;
 
@@ -53,11 +52,11 @@ public:
 
     [[nodiscard]] const SphereShape& shape() const noexcept { return shape_; }
 
-    [[nodiscard]] const Material* material() const noexcept { return mat_; }
+    [[nodiscard]] MaterialRef material() const noexcept { return mat_; }
 
 private:
     SphereShape shape_;
-    const Material* mat_ = nullptr;
+    MaterialRef mat_{};
     Aabb bbox_;
 };
 

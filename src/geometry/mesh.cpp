@@ -1,6 +1,5 @@
 #include "pt/geometry/mesh.hpp"
-#include "pt/core/hit_record.hpp"
-#include "pt/geometry/triangle.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include <cassert>
@@ -33,7 +32,7 @@ namespace {
 
 } // namespace
 
-Mesh::Mesh(MeshData data, const Material* mat) : data_(std::move(data)), mat_(mat) {
+Mesh::Mesh(MeshData data, MaterialRef mat) : data_(std::move(data)), mat_(mat) {
     // Validated once at construction: an out-of-range index would otherwise
     // become a silent out-of-bounds read on every intersection.
     if (data_.indices.size() % 3 != 0)

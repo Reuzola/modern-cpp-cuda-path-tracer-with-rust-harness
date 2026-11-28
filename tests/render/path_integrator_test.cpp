@@ -1,4 +1,3 @@
-#include "pt/core/hit_record.hpp"
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
@@ -7,7 +6,8 @@
 #include "pt/materials/diffuse_light.hpp"
 #include "pt/materials/isotropic.hpp"
 #include "pt/materials/lambertian.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/materials/metal.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/ray.hpp"
@@ -17,6 +17,7 @@
 #include "pt/render/path_integrator.hpp"
 #include "pt/sampling/importance_targets.hpp"
 #include "pt/textures/solid_color.hpp"
+#include "pt/util/stats.hpp"
 #include "support/test_support.hpp"
 #include "support/top_level_support.hpp"
 #include <catch2/catch_message.hpp>
@@ -24,7 +25,6 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -35,19 +35,18 @@ using pt::ConstantMedium;
 using pt::Dielectric;
 using pt::DiffuseLight;
 using pt::Float;
-using pt::HitRecord;
 using pt::ImportanceTargets;
 using pt::Isotropic;
 using pt::Lambertian;
+using pt::MaterialRef;
+using pt::MaterialStore;
 using pt::Metal;
 using pt::PathIntegrator;
 using pt::Point3;
 using pt::Quad;
 using pt::Ray;
 using pt::Sampler;
-using pt::ScatterRecord;
 using pt::SolidColor;
-using pt::SpecularBounce;
 using pt::Sphere;
 using pt::TopLevelBvh;
 using pt::Vec3;
@@ -59,35 +58,14 @@ using pt_test::require_near;
 using pt_test::top_level_of;
 
 // Wound so that its normal is -z: a ray travelling towards +z meets its front.
-[[nodiscard]] Quad facing_camera(Float z, const pt::Material* mat) {
+[[nodiscard]] Quad facing_camera(Float z, MaterialRef mat) {
     return Quad(Point3(-1, -1, z), Vec3(0, 2, 0), Vec3(2, 0, 0), mat);
 }
 
 // Wound the other way, for a surface met by a ray travelling towards -z.
-[[nodiscard]] Quad facing_away(Float z, const pt::Material* mat) {
+[[nodiscard]] Quad facing_away(Float z, MaterialRef mat) {
     return Quad(Point3(-1, -1, z), Vec3(2, 0, 0), Vec3(0, 2, 0), mat);
 }
-
-// A mirror that also glows. Between two of them a path never ends on its own:
-// every vertex both emits and continues, so the result is a sum over every vertex
-// the budget allows, each weighted by the attenuation of the bounces before it.
-class GlowingMirror final : public pt::Material {
-public:
-    GlowingMirror(const Color& emission, const Color& albedo) : emission_(emission), albedo_(albedo) {}
-
-    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler&) const override {
-        const Vec3 reflected = pt::reflect(pt::unit_vector(incoming), rec.normal);
-        return ScatterRecord{.attenuation = albedo_, .bounce = SpecularBounce{.direction = reflected}};
-    }
-
-    // Both faces glow: the two mirrors face each other, and the test is about
-    // weighting, not about which side of a light emits.
-    [[nodiscard]] Color emitted(const Vec3&, const HitRecord&) const override { return emission_; }
-
-private:
-    Color emission_;
-    Color albedo_;
-};
 
 const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
@@ -100,7 +78,8 @@ const Color background{0.2_f, 0.4_f, 0.6_f};
 
 TEST_CASE("a path that hits nothing returns the background", "[render][integrator]") {
     const TopLevelBvh empty_world;
-    const PathIntegrator integrator{empty_world, no_media, no_targets, background, 8};
+    const MaterialStore no_materials;
+    const PathIntegrator integrator{empty_world, no_media, no_materials, no_targets, background, 8};
 
     Sampler sampler = make_sampler(111);
     require_color_near(integrator.radiance(forward, sampler), background);
@@ -113,15 +92,16 @@ TEST_CASE("a path that hits nothing returns the background", "[render][integrato
 }
 
 TEST_CASE("an exhausted path is black, not background", "[render][integrator]") {
-    const Metal mirror{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f};
-    const Quad reflector = facing_camera(2.0_f, &mirror);
+    MaterialStore materials;
+    const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
+    const Quad reflector = facing_camera(2.0_f, mirror);
 
     const TopLevelBvh world = top_level_of({&reflector});
 
     // With two segments the reflection leaves the scene and comes back with the
     // background: the mirror does lead somewhere, so a black answer below can
     // only be the budget's doing.
-    const PathIntegrator escaping{world, no_media, no_targets, background, 2};
+    const PathIntegrator escaping{world, no_media, materials, no_targets, background, 2};
     Sampler first = make_sampler(112);
     require_color_near(escaping.radiance(forward, first), 0.5_f * background);
 
@@ -129,19 +109,20 @@ TEST_CASE("an exhausted path is black, not background", "[render][integrator]") 
     // background: an exhausted path is a path whose remaining contribution is
     // unknown, and guessing the background there would add light that no surface
     // emitted. The bias shows up as glowing edges deep inside a Cornell box.
-    const PathIntegrator exhausted{world, no_media, no_targets, background, 1};
+    const PathIntegrator exhausted{world, no_media, materials, no_targets, background, 1};
     Sampler second = make_sampler(129);
     require_color_near(exhausted.radiance(forward, second), Color(0, 0, 0));
 }
 
 TEST_CASE("a light ends the path with its emission", "[render][integrator]") {
     const SolidColor bright{Color(4, 3, 2)};
-    const DiffuseLight lamp{&bright};
-    const Quad light = facing_camera(2.0_f, &lamp);
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&bright});
+    const Quad light = facing_camera(2.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&light});
 
-    const PathIntegrator integrator{world, no_media, no_targets, background, 8};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, background, 8};
 
     Sampler sampler = make_sampler(113);
     require_color_near(integrator.radiance(forward, sampler), Color(4, 3, 2));
@@ -153,12 +134,13 @@ TEST_CASE("a light ends the path with its emission", "[render][integrator]") {
 
 TEST_CASE("the back of a light is not a light", "[render][integrator]") {
     const SolidColor bright{Color(4, 3, 2)};
-    const DiffuseLight lamp{&bright};
-    const Quad turned_away = facing_away(2.0_f, &lamp);
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&bright});
+    const Quad turned_away = facing_away(2.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&turned_away});
 
-    const PathIntegrator integrator{world, no_media, no_targets, Color(0, 0, 0), 8};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, Color(0, 0, 0), 8};
 
     Sampler sampler = make_sampler(114);
 
@@ -170,16 +152,17 @@ TEST_CASE("the back of a light is not a light", "[render][integrator]") {
 
 TEST_CASE("a specular bounce carries its attenuation forward", "[render][integrator]") {
     const SolidColor white{Color(1, 1, 1)};
-    const DiffuseLight lamp{&white};
-    const Metal mirror{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f};
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
 
-    const Quad reflector = facing_camera(2.0_f, &mirror);
-    const Quad light = facing_away(-2.0_f, &lamp);
+    const Quad reflector = facing_camera(2.0_f, mirror);
+    const Quad light = facing_away(-2.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&reflector, &light});
 
     // Depth two: one bounce off the mirror, then the light.
-    const PathIntegrator two_bounces{world, no_media, no_targets, Color(0, 0, 0), 2};
+    const PathIntegrator two_bounces{world, no_media, materials, no_targets, Color(0, 0, 0), 2};
     Sampler sampler = make_sampler(115);
 
     // The mirror reflects the ray straight back the way it came, into a light of
@@ -191,23 +174,24 @@ TEST_CASE("a specular bounce carries its attenuation forward", "[render][integra
 
     // One less bounce and the light is out of reach: the budget is spent on the
     // mirror itself, so the reflection comes back black rather than unlit-grey.
-    const PathIntegrator one_bounce{world, no_media, no_targets, Color(0, 0, 0), 1};
+    const PathIntegrator one_bounce{world, no_media, materials, no_targets, Color(0, 0, 0), 1};
     Sampler shallow = make_sampler(116);
     require_color_near(one_bounce.radiance(forward, shallow), Color(0, 0, 0));
 }
 
 TEST_CASE("a specular bounce keeps the path's place in the shutter", "[render][integrator]") {
     const SolidColor white{Color(1, 1, 1)};
-    const DiffuseLight lamp{&white};
-    const Metal mirror{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f};
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
 
     // A light that crosses the axis behind the camera: its centre is on it at t = 0.375 exactly
     // (-3 + 8 * 0.375 = 0) and three units off it at shutter open, three times its radius.
-    const Sphere passing{Point3(-3, 0, -3), Point3(5, 0, -3), 1.0_f, &lamp};
-    const Quad reflector = facing_camera(2.0_f, &mirror);
+    const Sphere passing{Point3(-3, 0, -3), Point3(5, 0, -3), 1.0_f, lamp};
+    const Quad reflector = facing_camera(2.0_f, mirror);
 
     const TopLevelBvh world = top_level_of({&reflector, &passing});
-    const PathIntegrator integrator{world, no_media, no_targets, Color(0, 0, 0), 2};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, Color(0, 0, 0), 2};
 
     // Motion blur is a property of the path, not of one segment: the reflection has to see the light
     // where it is at the camera ray's instant, or a moving object shows up twice in one image.
@@ -222,19 +206,20 @@ TEST_CASE("a specular bounce keeps the path's place in the shutter", "[render][i
 
 TEST_CASE("a refracted bounce leaves from the far side of the surface", "[render][integrator]") {
     const SolidColor white{Color(1, 1, 1)};
-    const DiffuseLight lamp{&white};
-    const Dielectric glass{1.5_f};
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const MaterialRef glass = materials.add(Dielectric{1.5_f});
 
     // A single pane met head on, and a light behind it. Straight through, a refracted ray keeps its
     // direction, so whether it reaches the light depends only on where it starts.
-    const Quad pane = facing_camera(2.0_f, &glass);
-    const Quad light = facing_camera(5.0_f, &lamp);
+    const Quad pane = facing_camera(2.0_f, glass);
+    const Quad light = facing_camera(5.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&pane, &light});
 
     // Two segments: the pane, then the light. A bounce started on the camera's side would meet the
     // pane again and spend the second segment on it.
-    const PathIntegrator integrator{world, no_media, no_targets, Color(0, 0, 0), 2};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, Color(0, 0, 0), 2};
 
     Sampler sampler = make_sampler(134);
     constexpr int samples = 256;
@@ -250,15 +235,16 @@ TEST_CASE("a refracted bounce leaves from the far side of the surface", "[render
 
 TEST_CASE("the depth budget can be changed between passes", "[render][integrator]") {
     const SolidColor white{Color(1, 1, 1)};
-    const DiffuseLight lamp{&white};
-    const Metal mirror{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f};
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
 
-    const Quad reflector = facing_camera(2.0_f, &mirror);
-    const Quad light = facing_away(-2.0_f, &lamp);
+    const Quad reflector = facing_camera(2.0_f, mirror);
+    const Quad light = facing_away(-2.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&reflector, &light});
 
-    PathIntegrator integrator{world, no_media, no_targets, Color(0, 0, 0), 1};
+    PathIntegrator integrator{world, no_media, materials, no_targets, Color(0, 0, 0), 1};
 
     Sampler first = make_sampler(117);
     require_color_near(integrator.radiance(forward, first), Color(0, 0, 0));
@@ -272,79 +258,99 @@ TEST_CASE("the depth budget can be changed between passes", "[render][integrator
     require_color_near(integrator.radiance(forward, second), Color(0.5_f, 0.5_f, 0.5_f));
 }
 
-TEST_CASE("each vertex adds its emission, weighted by the bounces before it", "[render][integrator]") {
-    // Short binary fractions throughout: every product and partial sum below is
-    // exact in float, whatever order the integrator adds the terms in.
-    const Color glow(1.0_f, 2.0_f, 0.5_f);
-    const Color albedo(0.5_f, 0.25_f, 0.75_f);
-    const GlowingMirror glowing{glow, albedo};
+TEST_CASE("each vertex weighs what it emits by the bounces before it", "[render][integrator]") {
+    // Short binary fractions throughout: every product below is exact in float.
+    const SolidColor glow{Color(1.0_f, 2.0_f, 0.5_f)};
+    MaterialStore materials;
+    const MaterialRef first_mirror = materials.add(Metal{Color(0.5_f, 0.25_f, 0.75_f), 0.0_f});
+    const MaterialRef second_mirror = materials.add(Metal{Color(0.75_f, 0.5_f, 0.25_f), 0.0_f});
+    const MaterialRef lamp = materials.add(DiffuseLight{&glow});
 
-    // Face to face across the origin: a ray along +z bounces between them on the
-    // axis and never leaves, so only the budget can end the path.
-    const Quad ahead = facing_camera(2.0_f, &glowing);
-    const Quad behind = facing_away(-2.0_f, &glowing);
+    // A periscope: the first mirror, tilted about y, turns the camera ray from +z to +x, the
+    // second turns it back to +z, and the light faces it there. Both mirrors span y in [-1, 1]
+    // around their centres, (0, 0, 2) and (2, 0, 2); the light sits at z = 5 over x in [1, 3],
+    // out of the camera ray's way.
+    const Quad turn_right(Point3(-0.5_f, -1, 1.5_f), Vec3(0, 2, 0), Vec3(1, 0, 1), first_mirror);
+    const Quad turn_forward(Point3(1.5_f, -1, 1.5_f), Vec3(0, 2, 0), Vec3(1, 0, 1), second_mirror);
+    const Quad light(Point3(1, -1, 5), Vec3(0, 2, 0), Vec3(2, 0, 0), lamp);
 
-    const TopLevelBvh world = top_level_of({&ahead, &behind});
+    const TopLevelBvh world = top_level_of({&turn_right, &turn_forward, &light});
 
-    // Four segments, four vertices. The background is not black, so mistaking an
-    // exhausted budget for an escape would show in the sum.
-    const PathIntegrator integrator{world, no_media, no_targets, background, 4};
+    // Three segments, three vertices: two mirrors, then the light. The background is not
+    // black, so mistaking an exhausted budget for an escape would show.
+    const PathIntegrator integrator{world, no_media, materials, no_targets, background, 3};
 
     Sampler sampler = make_sampler(128);
     const Color result = integrator.radiance(forward, sampler);
 
-    // glow * (1 + a + a^2 + a^3), channel by channel. A vertex too many reads
-    // 1.9375 in red, one too few 1.75, and weighting each vertex's emission by
-    // its own attenuation as well as the earlier ones 0.9375.
-    const Color expected(1.875_f, 2.65625_f, 1.3671875_f);
+    // glow * a1 * a2, channel by channel. Either mirror's factor alone reads (0.5, 0.5, 0.375)
+    // or (0.75, 1, 0.125); one applied twice changes every channel.
+    const Color expected(0.375_f, 0.25_f, 0.09375_f);
     INFO("radiance " << pt_test::hex_color(result) << ", expected " << pt_test::hex_color(expected));
     REQUIRE(pt_test::same_bits(result, expected));
 
     // A chain of polished reflections decides nothing at random.
     REQUIRE(consumed_draws(sampler, 128, 0));
+
+    // One segment short and the budget runs out at the second mirror: black, not background.
+    const PathIntegrator short_budget{world, no_media, materials, no_targets, background, 2};
+    Sampler shallow = make_sampler(129);
+    require_color_near(short_budget.radiance(forward, shallow), Color(0, 0, 0));
+
+    // One segment more changes nothing: the light ends the path, the budget does not.
+    const PathIntegrator long_budget{world, no_media, materials, no_targets, background, 4};
+    Sampler deep = make_sampler(130);
+    REQUIRE(pt_test::same_bits(long_budget.radiance(forward, deep), expected));
 }
 
 TEST_CASE("a path as long as its budget allows does not grow the call stack", "[render][integrator]") {
-    const GlowingMirror glowing{Color(1, 1, 1), Color(1, 1, 1)};
-    const Metal plain{Color(1, 1, 1), 0.0_f};
+    MaterialStore materials;
+    const MaterialRef lossless = materials.add(Metal{Color(1, 1, 1), 0.0_f});
 
-    // The same axis as above, with lossless mirrors: the throughput stays exactly one,
-    // so nothing fades, nothing underflows, and every vertex of the budget is visited.
-    const Quad ahead = facing_camera(2.0_f, &glowing);
-    const Quad behind = facing_away(-2.0_f, &plain);
+    // Face to face across the origin, with lossless mirrors: a ray along +z bounces on the
+    // axis and never leaves, the throughput stays exactly one, and nothing fades or
+    // underflows - only the budget can end the path.
+    const Quad ahead = facing_camera(2.0_f, lossless);
+    const Quad behind = facing_away(-2.0_f, lossless);
 
     const TopLevelBvh world = top_level_of({&ahead, &behind});
 
     // Far deeper than any scene asks for. A tracer that kept one call frame per vertex
     // would need a frame for each of these, and they do not fit in a thread's stack.
     constexpr int budget = 100'000;
-    const PathIntegrator integrator{world, no_media, no_targets, background, budget};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, background, budget};
 
-    Sampler sampler = make_sampler(130);
+    pt::reset_traversal_stats();
+    Sampler sampler = make_sampler(131);
     const Color result = integrator.radiance(forward, sampler);
 
-    // Every second vertex glows: 50000 unit terms, a whole number well inside the range
-    // where float counts exactly.
-    const Color expected(50'000, 50'000, 50'000);
-    INFO("radiance " << pt_test::hex_color(result) << ", expected " << pt_test::hex_color(expected));
-    REQUIRE(pt_test::same_bits(result, expected));
+    // Nothing on the path emits and it never escapes: black, and the background - not black -
+    // never enters.
+    INFO("radiance " << pt_test::hex_color(result));
+    REQUIRE(pt_test::same_bits(result, Color(0, 0, 0)));
+    REQUIRE(consumed_draws(sampler, 131, 0));
 
-    REQUIRE(consumed_draws(sampler, 130, 0));
+    // Every segment is one query, so a path that stopped early - or ran one past its budget -
+    // shows here. Only a build that counts can see it.
+    if constexpr (pt::stats_enabled) {
+        REQUIRE(pt::traversal_snapshot().ray_queries == static_cast<std::uint64_t>(budget));
+    }
 }
 
 TEST_CASE("a path whose throughput reaches zero stops there", "[render][integrator]") {
-    const Metal black_mirror{Color(0, 0, 0), 0.0_f};
-    const Dielectric glass{1.5_f};
+    MaterialStore materials;
+    const MaterialRef black_mirror = materials.add(Metal{Color(0, 0, 0), 0.0_f});
+    const MaterialRef glass = materials.add(Dielectric{1.5_f});
 
     // The black mirror sends the ray straight back, onto a pane of glass. Glass draws once
     // at every hit to choose between reflecting and refracting, so whether the path went on
     // past the mirror shows in the sampler.
-    const Quad mirror_ahead = facing_camera(2.0_f, &black_mirror);
-    const Quad glass_behind = facing_away(-2.0_f, &glass);
+    const Quad mirror_ahead = facing_camera(2.0_f, black_mirror);
+    const Quad glass_behind = facing_away(-2.0_f, glass);
 
     const TopLevelBvh world = top_level_of({&mirror_ahead, &glass_behind});
 
-    const PathIntegrator integrator{world, no_media, no_targets, background, 8};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, background, 8};
 
     Sampler sampler = make_sampler(131);
 
@@ -357,14 +363,15 @@ TEST_CASE("a path whose throughput reaches zero stops there", "[render][integrat
 
 TEST_CASE("the diffuse estimator weighs a lambertian bounce by one", "[render][integrator]") {
     const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
-    const Lambertian matte{&albedo};
-    const Quad surface = facing_camera(2.0_f, &matte);
+    MaterialStore materials;
+    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
 
     // A uniform white background stands in for a uniformly lit sky: whichever
     // direction the bounce takes, it returns the same radiance.
-    const PathIntegrator integrator{world, no_media, no_targets, Color(1, 1, 1), 2};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, Color(1, 1, 1), 2};
 
     Sampler sampler = make_sampler(119);
 
@@ -379,8 +386,9 @@ TEST_CASE("the diffuse estimator weighs a lambertian bounce by one", "[render][i
 
 TEST_CASE("importance sampling changes the samples, not the answer", "[render][integrator]") {
     const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
-    const Lambertian matte{&albedo};
-    const Quad surface = facing_camera(2.0_f, &matte);
+    MaterialStore materials;
+    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
 
@@ -388,11 +396,11 @@ TEST_CASE("importance sampling changes the samples, not the answer", "[render][i
     // rays sent towards it pass through and reach the same uniform background, so
     // the correct answer is unchanged and only the density used to draw them
     // differs.
-    const Quad target = facing_away(-3.0_f, &matte);
+    const Quad target = facing_away(-3.0_f, matte);
     ImportanceTargets targets;
     targets.add(&target);
 
-    const PathIntegrator mixed{world, no_media, targets, Color(1, 1, 1), 2};
+    const PathIntegrator mixed{world, no_media, materials, targets, Color(1, 1, 1), 2};
 
     Sampler sampler = make_sampler(120);
     Float total{0};
@@ -419,19 +427,20 @@ TEST_CASE("importance sampling changes the samples, not the answer", "[render][i
 TEST_CASE("a medium in front of a surface hides it", "[render][integrator]") {
     const SolidColor white{Color(1, 1, 1)};
     const SolidColor black{Color(0, 0, 0)};
-    const DiffuseLight lamp{&white};
-    const Isotropic soot{&black};
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const MaterialRef soot = materials.add(Isotropic{&black});
 
-    const Quad light = facing_camera(5.0_f, &lamp);
+    const Quad light = facing_camera(5.0_f, lamp);
     const TopLevelBvh world = top_level_of({&light});
 
     // Dense enough that a free path of two units is never sampled: the mean free
     // path is a fiftieth of a unit.
-    const Sphere boundary{Point3(0, 0, 2), 1.0_f, nullptr};
+    const Sphere boundary{Point3(0, 0, 2), 1.0_f, MaterialRef{}};
     std::vector<ConstantMedium> media;
-    media.emplace_back(top_level_of({&boundary}), 50.0_f, &soot);
+    media.emplace_back(top_level_of({&boundary}), 50.0_f, soot);
 
-    const PathIntegrator integrator{world, media, no_targets, Color(0, 0, 0), 8};
+    const PathIntegrator integrator{world, media, materials, no_targets, Color(0, 0, 0), 8};
 
     Sampler sampler = make_sampler(122);
 
@@ -445,18 +454,19 @@ TEST_CASE("a medium in front of a surface hides it", "[render][integrator]") {
 TEST_CASE("a medium behind a surface is not sampled", "[render][integrator]") {
     const SolidColor white{Color(1, 1, 1)};
     const SolidColor black{Color(0, 0, 0)};
-    const DiffuseLight lamp{&white};
-    const Isotropic soot{&black};
+    MaterialStore materials;
+    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const MaterialRef soot = materials.add(Isotropic{&black});
 
-    const Quad light = facing_camera(5.0_f, &lamp);
+    const Quad light = facing_camera(5.0_f, lamp);
     const TopLevelBvh world = top_level_of({&light});
 
     // The same dense fog, moved behind the light.
-    const Sphere boundary{Point3(0, 0, 8), 1.0_f, nullptr};
+    const Sphere boundary{Point3(0, 0, 8), 1.0_f, MaterialRef{}};
     std::vector<ConstantMedium> media;
-    media.emplace_back(top_level_of({&boundary}), 50.0_f, &soot);
+    media.emplace_back(top_level_of({&boundary}), 50.0_f, soot);
 
-    const PathIntegrator integrator{world, media, no_targets, Color(0, 0, 0), 8};
+    const PathIntegrator integrator{world, media, materials, no_targets, Color(0, 0, 0), 8};
 
     Sampler sampler = make_sampler(123);
 
@@ -469,12 +479,13 @@ TEST_CASE("a medium behind a surface is not sampled", "[render][integrator]") {
 
 TEST_CASE("the same ray and seed give the same radiance", "[render][integrator]") {
     const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
-    const Lambertian matte{&albedo};
-    const Quad surface = facing_camera(2.0_f, &matte);
+    MaterialStore materials;
+    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
 
-    const PathIntegrator integrator{world, no_media, no_targets, background, 5};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, background, 5};
 
     Sampler first = make_sampler(124);
     Sampler second = make_sampler(124);
@@ -493,17 +504,18 @@ TEST_CASE("the same ray and seed give the same radiance", "[render][integrator]"
 
 TEST_CASE("a bounce at scene scale does not shadow itself", "[render][integrator]") {
     const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
-    const Lambertian matte{&albedo};
+    MaterialStore materials;
+    const MaterialRef matte = materials.add(Lambertian{&albedo});
 
     // The lambertian estimator above, moved out to where a float coordinate is
     // coarse. The answer is still exactly the albedo: the quad is finite, so a
     // bounce leaving it can only meet the uniform background.
     constexpr Float scale = 10'000.0_f;
-    const Quad surface(Point3(scale - 1, scale - 1, scale), Vec3(2, 0.3_f, 0.7_f), Vec3(0.3_f, 2, -0.4_f), &matte);
+    const Quad surface(Point3(scale - 1, scale - 1, scale), Vec3(2, 0.3_f, 0.7_f), Vec3(0.3_f, 2, -0.4_f), matte);
 
     const TopLevelBvh world = top_level_of({&surface});
 
-    const PathIntegrator integrator{world, no_media, no_targets, Color(1, 1, 1), 2};
+    const PathIntegrator integrator{world, no_media, materials, no_targets, Color(1, 1, 1), 2};
 
     const Point3 eye(0, 0, 0);
     const Point3 centre(scale + 0.15_f, scale + 0.15_f, scale + 0.15_f);
@@ -526,8 +538,9 @@ TEST_CASE("a bounce at scene scale does not shadow itself", "[render][integrator
 
 TEST_CASE("a light sample with no density costs its weight, not the pixel", "[render][integrator]") {
     const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
-    const Lambertian matte{&albedo};
-    const Quad surface = facing_camera(2.0_f, &matte);
+    MaterialStore materials;
+    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
 
@@ -536,11 +549,11 @@ TEST_CASE("a light sample with no density costs its weight, not the pixel", "[re
     // of the mixture draws a direction that is not a number, to which every density
     // - cosine and light alike - assigns zero. Dividing by that zero once would turn
     // the pixel's running sum into NaN for the rest of the render.
-    const Sphere enclosing{Point3(0, 0, 2), 0.5_f, nullptr};
+    const Sphere enclosing{Point3(0, 0, 2), 0.5_f, MaterialRef{}};
     ImportanceTargets targets;
     targets.add(&enclosing);
 
-    const PathIntegrator integrator{world, no_media, targets, Color(1, 1, 1), 2};
+    const PathIntegrator integrator{world, no_media, materials, targets, Color(1, 1, 1), 2};
 
     Sampler sampler = make_sampler(126);
     Float total{0};
@@ -580,14 +593,15 @@ namespace {
 
     const SolidColor ground_colour{Color(ground_albedo, ground_albedo, ground_albedo)};
     const SolidColor light_colour{Color(emitted, emitted, emitted)};
-    const Lambertian ground_material{&ground_colour};
-    const DiffuseLight lamp{&light_colour};
+    MaterialStore materials;
+    const MaterialRef ground_material = materials.add(Lambertian{&ground_colour});
+    const MaterialRef lamp = materials.add(DiffuseLight{&light_colour});
 
     // The ground sphere of the classic scenes: its top sits at the origin, where the
     // spawn margin is about five ten-thousandths of a unit - a sizeable fraction of
     // the smallest light below.
-    const Sphere ground{Point3(0, -1000, 0), 1000.0_f, &ground_material};
-    const Sphere light{distance * Point3(0.8660254_f, cos_theta, 0), radius, &lamp};
+    const Sphere ground{Point3(0, -1000, 0), 1000.0_f, ground_material};
+    const Sphere light{distance * Point3(0.8660254_f, cos_theta, 0), radius, lamp};
 
     const TopLevelBvh world = top_level_of({&ground, &light});
 
@@ -596,7 +610,7 @@ namespace {
 
     // Depth two: the ground, then the light or the black sky. A path that hits the
     // ground again has shadowed itself and spends its budget there.
-    const PathIntegrator integrator{world, no_media, targets, Color(0, 0, 0), 2};
+    const PathIntegrator integrator{world, no_media, materials, targets, Color(0, 0, 0), 2};
     const Ray down{Point3(0, 3, 0), Vec3(0, -1, 0)};
 
     Sampler sampler = make_sampler(stream);

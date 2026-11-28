@@ -1,7 +1,7 @@
 #include "pt/scene/scene.hpp"
 #include "pt/core/sampleable.hpp"
 #include "pt/geometry/scene_graph.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/scalar.hpp"
 #include <cassert>
 #include <span>
@@ -23,7 +23,7 @@ void Scene::build_bvh() {
     built_ = true;
 }
 
-void Scene::add_medium(SceneNode boundary, Float density, const Material* phase_function) {
+void Scene::add_medium(SceneNode boundary, Float density, MaterialRef phase_function) {
     const std::span<const SceneNode> roots(&boundary, 1);
     media_.emplace_back(build_levels(plan_levels(roots), &bvh_stats_), density, phase_function);
 }

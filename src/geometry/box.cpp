@@ -1,6 +1,7 @@
 #include "pt/geometry/box.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/quad.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/util/arena.hpp"
@@ -8,7 +9,7 @@
 
 namespace pt {
 
-BoxFaces box(Arena<Hittable>& arena, const Point3& a, const Point3& b, const Material* mat) {
+BoxFaces box(Arena<Hittable>& arena, const Point3& a, const Point3& b, MaterialRef mat) {
     const Point3 min_corner(std::fmin(a.x(), b.x()), std::fmin(a.y(), b.y()), std::fmin(a.z(), b.z()));
     const Point3 max_corner(std::fmax(a.x(), b.x()), std::fmax(a.y(), b.y()), std::fmax(a.z(), b.z()));
 

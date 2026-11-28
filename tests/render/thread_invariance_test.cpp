@@ -114,7 +114,7 @@ struct RenderOutcome {
     scene.render.samples_per_pixel = samples_per_pixel;
 
     const pt::Camera camera(scene.camera, scene.render.image_width, scene.render.image_height);
-    const pt::PathIntegrator integrator(scene.world(), scene.media(), scene.importance_targets(),
+    const pt::PathIntegrator integrator(scene.world(), scene.media(), scene.materials(), scene.importance_targets(),
                                         scene.render.background, scene.render.max_depth);
 
     // Two threads must be inside the render at once whenever there are two to be had.

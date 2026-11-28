@@ -2,6 +2,8 @@
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/lambertian.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -67,11 +69,11 @@ using Catch::Matchers::WithinAbs;
 
 // Mesh is neither copyable nor movable, but guaranteed copy elision (C++17)
 // still lets a prvalue be returned and initialise the caller's object.
-[[nodiscard]] Mesh quad_mesh(const pt::Material* mat) {
+[[nodiscard]] Mesh quad_mesh(pt::MaterialRef mat) {
     return Mesh(MeshData{.positions = quad_positions(), .indices = quad_indices()}, mat);
 }
 
-[[nodiscard]] Mesh quad_mesh_with(std::vector<Vec3> normals, std::vector<Uv> uvs, const pt::Material* mat) {
+[[nodiscard]] Mesh quad_mesh_with(std::vector<Vec3> normals, std::vector<Uv> uvs, pt::MaterialRef mat) {
     return Mesh(MeshData{.positions = quad_positions(), .indices = quad_indices(), .normals = std::move(normals), .uvs = std::move(uvs)}, mat);
 }
 
@@ -88,7 +90,7 @@ const Interval visible{0.0_f, pt::infinity};
 } // namespace
 
 TEST_CASE("an indexed mesh stores each shared vertex once", "[geometry][mesh]") {
-    const Mesh mesh = quad_mesh(nullptr);
+    const Mesh mesh = quad_mesh(pt::MaterialRef{});
 
     REQUIRE(mesh.triangle_count() == 2);
     REQUIRE(mesh.positions().size() == 4);
@@ -96,7 +98,7 @@ TEST_CASE("an indexed mesh stores each shared vertex once", "[geometry][mesh]") 
 }
 
 TEST_CASE("triangle() addresses the mesh's own storage rather than a copy", "[geometry][mesh]") {
-    const Mesh mesh = quad_mesh(nullptr);
+    const Mesh mesh = quad_mesh(pt::MaterialRef{});
 
     const auto [a0, b0, c0] = mesh.triangle(0);
     const auto [a1, b1, c1] = mesh.triangle(1);
@@ -113,7 +115,7 @@ TEST_CASE("triangle() addresses the mesh's own storage rather than a copy", "[ge
 
 TEST_CASE("vertex attributes are optional and travel on the position indices", "[geometry][mesh]") {
     SECTION("a mesh without attributes reports none") {
-        const Mesh mesh = quad_mesh(nullptr);
+        const Mesh mesh = quad_mesh(pt::MaterialRef{});
 
         REQUIRE_FALSE(mesh.has_normals());
         REQUIRE_FALSE(mesh.has_uvs());
@@ -121,16 +123,16 @@ TEST_CASE("vertex attributes are optional and travel on the position indices", "
         REQUIRE(mesh.uvs().empty());
     }
     SECTION("attributes can be supplied independently of each other") {
-        const Mesh normals_only = quad_mesh_with(quad_normals(), {}, nullptr);
+        const Mesh normals_only = quad_mesh_with(quad_normals(), {}, pt::MaterialRef{});
         REQUIRE(normals_only.has_normals());
         REQUIRE_FALSE(normals_only.has_uvs());
 
-        const Mesh uvs_only = quad_mesh_with({}, quad_uvs(), nullptr);
+        const Mesh uvs_only = quad_mesh_with({}, quad_uvs(), pt::MaterialRef{});
         REQUIRE_FALSE(uvs_only.has_normals());
         REQUIRE(uvs_only.has_uvs());
     }
     SECTION("attribute accessors follow the same indices as triangle()") {
-        const Mesh mesh = quad_mesh_with(quad_normals(), quad_uvs(), nullptr);
+        const Mesh mesh = quad_mesh_with(quad_normals(), quad_uvs(), pt::MaterialRef{});
 
         // Triangle 1 is (v0, v2, v3), so its second vertex attribute is entry 2.
         const auto [n0, n1, n2] = mesh.triangle_normals(1);
@@ -150,43 +152,44 @@ TEST_CASE("a mesh rejects buffers it cannot index safely", "[geometry][mesh]") {
 
     SECTION("an index count that is not a multiple of three") {
         const MeshData data{.positions = positions, .indices = {0, 1}};
-        REQUIRE_THROWS_AS(Mesh(data, nullptr), std::invalid_argument);
+        REQUIRE_THROWS_AS(Mesh(data, pt::MaterialRef{}), std::invalid_argument);
     }
     SECTION("an index past the end of the vertex buffer") {
         const MeshData data{.positions = positions, .indices = {0, 1, 9}};
-        REQUIRE_THROWS_AS(Mesh(data, nullptr), std::invalid_argument);
+        REQUIRE_THROWS_AS(Mesh(data, pt::MaterialRef{}), std::invalid_argument);
     }
     SECTION("a normal buffer shorter than the vertex buffer") {
         const MeshData data{.positions = positions, .indices = quad_indices(), .normals = {Vec3(0.0_f, 0.0_f, 1.0_f)}};
-        REQUIRE_THROWS_AS(Mesh(data, nullptr), std::invalid_argument);
+        REQUIRE_THROWS_AS(Mesh(data, pt::MaterialRef{}), std::invalid_argument);
     }
     SECTION("a UV buffer longer than the vertex buffer") {
         std::vector<Uv> uvs = quad_uvs();
         uvs.push_back(Uv{.u = 0.5_f, .v = 0.5_f});
 
         const MeshData data{.positions = positions, .indices = quad_indices(), .uvs = std::move(uvs)};
-        REQUIRE_THROWS_AS(Mesh(data, nullptr), std::invalid_argument);
+        REQUIRE_THROWS_AS(Mesh(data, pt::MaterialRef{}), std::invalid_argument);
     }
     SECTION("empty buffers describe a mesh with no triangles") {
-        const Mesh mesh(MeshData{}, nullptr);
+        const Mesh mesh(MeshData{}, pt::MaterialRef{});
         REQUIRE(mesh.triangle_count() == 0);
     }
     SECTION("well-formed buffers are accepted, with or without attributes") {
         const MeshData bare{.positions = positions, .indices = quad_indices()};
-        REQUIRE_NOTHROW(Mesh(bare, nullptr));
+        REQUIRE_NOTHROW(Mesh(bare, pt::MaterialRef{}));
 
         const MeshData full{.positions = positions, .indices = quad_indices(), .normals = quad_normals(), .uvs = quad_uvs()};
-        REQUIRE_NOTHROW(Mesh(full, nullptr));
+        REQUIRE_NOTHROW(Mesh(full, pt::MaterialRef{}));
     }
 }
 
 TEST_CASE("a mesh's tree intersects exactly like a standalone triangle", "[geometry][mesh]") {
     const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    const pt::Lambertian mat{&albedo};
+    pt::MaterialStore store;
+    const pt::MaterialRef mat = store.add(pt::Lambertian{&albedo});
 
-    const Mesh mesh = quad_mesh(&mat);
+    const Mesh mesh = quad_mesh(mat);
     const TopLevelBvh tree = top_level_of({&mesh});
-    const Triangle standalone(mesh.positions()[0], mesh.positions()[1], mesh.positions()[2], &mat);
+    const Triangle standalone(mesh.positions()[0], mesh.positions()[1], mesh.positions()[2], mat);
 
     const Ray r = ray_from_above(0.75_f, 0.25_f);
 
@@ -203,11 +206,11 @@ TEST_CASE("a mesh's tree intersects exactly like a standalone triangle", "[geome
     require_vec_near(mesh_rec.p, standalone_rec.p);
 
     // The material comes from the mesh: no triangle carries one of its own.
-    REQUIRE(mesh_rec.mat == &mat);
+    REQUIRE(mesh_rec.mat == mat);
 }
 
 TEST_CASE("without attributes a hit reports the flat normal and raw barycentrics", "[geometry][mesh]") {
-    const Mesh mesh = quad_mesh(nullptr);
+    const Mesh mesh = quad_mesh(pt::MaterialRef{});
     const TopLevelBvh tree = top_level_of({&mesh});
 
     HitRecord rec;
@@ -219,7 +222,7 @@ TEST_CASE("without attributes a hit reports the flat normal and raw barycentrics
 }
 
 TEST_CASE("vertex normals are interpolated across the triangle", "[geometry][mesh]") {
-    const Mesh mesh = quad_mesh_with(quad_normals(), {}, nullptr);
+    const Mesh mesh = quad_mesh_with(quad_normals(), {}, pt::MaterialRef{});
     const TopLevelBvh tree = top_level_of({&mesh});
 
     HitRecord rec;
@@ -248,7 +251,7 @@ TEST_CASE("orientation follows the geometric normal, not the shading normal", "[
     HitRecord rec;
 
     SECTION("a back-face hit flips the interpolated normal") {
-        const Mesh mesh = quad_mesh_with(quad_normals(), {}, nullptr);
+        const Mesh mesh = quad_mesh_with(quad_normals(), {}, pt::MaterialRef{});
         const TopLevelBvh tree = top_level_of({&mesh});
 
         REQUIRE(tree.hit(ray_from_below(0.75_f, 0.25_f), visible, rec));
@@ -260,7 +263,7 @@ TEST_CASE("orientation follows the geometric normal, not the shading normal", "[
         // Every vertex normal is inverted, so the shading normal faces along the
         // ray while the geometry still faces it. front_face must follow geometry.
         const std::vector<Vec3> inverted(4, Vec3(0.0_f, 0.0_f, -1.0_f));
-        const Mesh mesh = quad_mesh_with(inverted, {}, nullptr);
+        const Mesh mesh = quad_mesh_with(inverted, {}, pt::MaterialRef{});
         const TopLevelBvh tree = top_level_of({&mesh});
 
         REQUIRE(tree.hit(ray_from_above(0.75_f, 0.25_f), visible, rec));
@@ -273,7 +276,7 @@ TEST_CASE("orientation follows the geometric normal, not the shading normal", "[
         opposing[0] = Vec3(0.0_f, 0.0_f, 1.0_f);
         opposing[1] = Vec3(0.0_f, 0.0_f, -1.0_f);
 
-        const Mesh mesh = quad_mesh_with(std::move(opposing), {}, nullptr);
+        const Mesh mesh = quad_mesh_with(std::move(opposing), {}, pt::MaterialRef{});
         const TopLevelBvh tree = top_level_of({&mesh});
 
         // The edge midpoint weights v0 and v1 equally, summing to the zero vector.
@@ -285,7 +288,7 @@ TEST_CASE("orientation follows the geometric normal, not the shading normal", "[
 }
 
 TEST_CASE("vertex UVs are interpolated across the triangle", "[geometry][mesh]") {
-    const Mesh mesh = quad_mesh_with({}, quad_uvs(), nullptr);
+    const Mesh mesh = quad_mesh_with({}, quad_uvs(), pt::MaterialRef{});
     const TopLevelBvh tree = top_level_of({&mesh});
 
     HitRecord rec;
@@ -311,7 +314,7 @@ TEST_CASE("vertex UVs are interpolated across the triangle", "[geometry][mesh]")
 }
 
 TEST_CASE("both halves of a two-triangle quad are reachable through its tree", "[geometry][mesh]") {
-    const Mesh mesh = quad_mesh(nullptr);
+    const Mesh mesh = quad_mesh(pt::MaterialRef{});
     const TopLevelBvh tree = top_level_of({&mesh});
 
     HitRecord rec;
@@ -336,7 +339,7 @@ TEST_CASE("attribute lookups answer by triangle index and barycentrics", "[geome
     const Vec3 flat(0.0_f, 0.0_f, 1.0_f);
 
     SECTION("without vertex normals the geometric normal comes back untouched") {
-        const Mesh mesh = quad_mesh(nullptr);
+        const Mesh mesh = quad_mesh(pt::MaterialRef{});
         const Vec3 n = mesh.shading_normal(0, 0.5_f, 0.25_f, flat);
 
         // Exact: nothing is computed, the argument is handed back.
@@ -345,7 +348,7 @@ TEST_CASE("attribute lookups answer by triangle index and barycentrics", "[geome
         REQUIRE(n.z() == flat.z());
     }
     SECTION("vertex normals are blended by the barycentrics and normalised") {
-        const Mesh mesh = quad_mesh_with(quad_normals(), {}, nullptr);
+        const Mesh mesh = quad_mesh_with(quad_normals(), {}, pt::MaterialRef{});
 
         // Triangle 0 is (v0, v1, v2): weights 0.25, 0.5 and 0.25 on (0,0,1), (1,0,0) and (0,1,0).
         require_vec_near(mesh.shading_normal(0, 0.5_f, 0.25_f, flat), unit_vector(Vec3(2.0_f, 1.0_f, 1.0_f)));
@@ -354,7 +357,7 @@ TEST_CASE("attribute lookups answer by triangle index and barycentrics", "[geome
         std::vector<Vec3> opposing = quad_normals();
         opposing[0] = Vec3(0.0_f, 0.0_f, 1.0_f);
         opposing[1] = Vec3(0.0_f, 0.0_f, -1.0_f);
-        const Mesh mesh = quad_mesh_with(std::move(opposing), {}, nullptr);
+        const Mesh mesh = quad_mesh_with(std::move(opposing), {}, pt::MaterialRef{});
 
         // Halfway along v0-v1 the two opposite normals sum to zero.
         const Vec3 n = mesh.shading_normal(0, 0.5_f, 0.0_f, flat);
@@ -363,14 +366,14 @@ TEST_CASE("attribute lookups answer by triangle index and barycentrics", "[geome
         REQUIRE(n.z() == flat.z());
     }
     SECTION("without UVs the barycentrics are the coordinates") {
-        const Mesh mesh = quad_mesh(nullptr);
+        const Mesh mesh = quad_mesh(pt::MaterialRef{});
         const Uv uv = mesh.texture_uv(0, 0.5_f, 0.25_f);
 
         REQUIRE(uv.u == 0.5_f);
         REQUIRE(uv.v == 0.25_f);
     }
     SECTION("vertex UVs are blended over the triangle's own vertices") {
-        const Mesh mesh = quad_mesh_with({}, quad_uvs(), nullptr);
+        const Mesh mesh = quad_mesh_with({}, quad_uvs(), pt::MaterialRef{});
 
         // Triangle 1 is (v0, v2, v3), with UVs (0,0), (1,1), (0,1) and weights 0.25, 0.5, 0.25.
         // Triangle 0 at the same barycentrics would give (0.75, 0.25): the index is what decides.

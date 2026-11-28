@@ -2,8 +2,10 @@
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
+#include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -56,7 +58,7 @@ const Interval visible{0.0_f, pt::infinity};
 TEST_CASE("a lone box is its six faces in one leaf", "[geometry][box]") {
     Arena<Hittable> arena;
     pt::BvhStats stats;
-    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), nullptr), &stats);
+    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), pt::MaterialRef{}), &stats);
 
     // A single leaf holding all six: the faces are tested in a row, as a box always was.
     REQUIRE(cube.topology().nodes.size() == 1);
@@ -71,8 +73,8 @@ TEST_CASE("a lone box is its six faces in one leaf", "[geometry][box]") {
 
 TEST_CASE("the corners may arrive in any order", "[geometry][box]") {
     Arena<Hittable> arena;
-    const TopLevelBvh forward_corners = lone_box(box(arena, Point3(-1, -2, -3), Point3(1, 2, 3), nullptr));
-    const TopLevelBvh swapped_corners = lone_box(box(arena, Point3(1, 2, 3), Point3(-1, -2, -3), nullptr));
+    const TopLevelBvh forward_corners = lone_box(box(arena, Point3(-1, -2, -3), Point3(1, 2, 3), pt::MaterialRef{}));
+    const TopLevelBvh swapped_corners = lone_box(box(arena, Point3(1, 2, 3), Point3(-1, -2, -3), pt::MaterialRef{}));
 
     // The two corners are sorted componentwise before the faces are built, so a
     // scene file may give them in either order. Without that, a swapped pair
@@ -92,7 +94,7 @@ TEST_CASE("the corners may arrive in any order", "[geometry][box]") {
 
 TEST_CASE("all six faces are where they should be", "[geometry][box]") {
     Arena<Hittable> arena;
-    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), nullptr));
+    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), pt::MaterialRef{}));
 
     // One ray per axis direction, each starting 5 units out and aimed at the
     // centre. Every one must stop on its own face at distance 4. A face built
@@ -126,7 +128,7 @@ TEST_CASE("all six faces are where they should be", "[geometry][box]") {
 
 TEST_CASE("each face covers its whole extent", "[geometry][box]") {
     Arena<Hittable> arena;
-    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), nullptr));
+    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), pt::MaterialRef{}));
 
     // A grid across one face, out to just inside its edges. A quad built with a
     // right edge vector but the wrong origin leaves a strip of the face missing,
@@ -148,7 +150,7 @@ TEST_CASE("each face covers its whole extent", "[geometry][box]") {
 
 TEST_CASE("a ray inside a box leaves through the far face", "[geometry][box]") {
     Arena<Hittable> arena;
-    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), nullptr));
+    const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), pt::MaterialRef{}));
 
     HitRecord rec;
     REQUIRE(cube.hit(Ray(Point3(0, 0, 0), Vec3(0, 0, 1)), visible, rec));
@@ -168,7 +170,7 @@ TEST_CASE("a flat box degrades to its two real faces", "[geometry][box]") {
     // everything it is asked. Documented rather than guarded - a scene file can
     // ask for this, and the result is a double-sided flat quad rather than a
     // crash or a stray NaN in the image.
-    const TopLevelBvh flat = lone_box(box(arena, Point3(-1, -1, 0), Point3(1, 1, 0), nullptr));
+    const TopLevelBvh flat = lone_box(box(arena, Point3(-1, -1, 0), Point3(1, 1, 0), pt::MaterialRef{}));
     REQUIRE(face_count(flat) == 6);
 
     HitRecord rec;

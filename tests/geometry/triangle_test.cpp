@@ -1,6 +1,8 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/triangle.hpp"
 #include "pt/materials/lambertian.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -40,9 +42,9 @@ const Point3 v0{0.0_f, 0.0_f, 0.0_f};
 const Point3 v1{1.0_f, 0.0_f, 0.0_f};
 const Point3 v2{0.0_f, 1.0_f, 0.0_f};
 
-// Material is never dereferenced by the intersection path, so most cases pass
-// nullptr rather than building a texture they do not use.
-[[nodiscard]] Triangle reference_triangle() { return Triangle(v0, v1, v2, nullptr); }
+// Material is never looked up by the intersection path, so most cases pass a
+// default ref rather than building a store they do not use.
+[[nodiscard]] Triangle reference_triangle() { return Triangle(v0, v1, v2, pt::MaterialRef{}); }
 
 // A ray shot straight down at (x, y, 0) from one unit above the plane.
 [[nodiscard]] Ray ray_from_above(Float x, Float y) {
@@ -144,11 +146,11 @@ TEST_CASE("a degenerate triangle is never hit", "[geometry][triangle]") {
     HitRecord rec;
 
     SECTION("collinear vertices") {
-        const Triangle tri(Point3(0.0_f, 0.0_f, 0.0_f), Point3(1.0_f, 0.0_f, 0.0_f), Point3(2.0_f, 0.0_f, 0.0_f), nullptr);
+        const Triangle tri(Point3(0.0_f, 0.0_f, 0.0_f), Point3(1.0_f, 0.0_f, 0.0_f), Point3(2.0_f, 0.0_f, 0.0_f), pt::MaterialRef{});
         REQUIRE_FALSE(tri.hit(ray_from_above(0.5_f, 0.0_f), visible, rec));
     }
     SECTION("coincident vertices") {
-        const Triangle tri(v0, v0, v0, nullptr);
+        const Triangle tri(v0, v0, v0, pt::MaterialRef{});
         REQUIRE_FALSE(tri.hit(ray_from_above(0.0_f, 0.0_f), visible, rec));
     }
 }
@@ -218,7 +220,7 @@ TEST_CASE("the geometric normal follows the winding order, not the viewing side"
 
 TEST_CASE("the bounding box encloses every vertex", "[geometry][triangle]") {
     SECTION("a triangle in general position") {
-        const Triangle tri(Point3(1.0_f, 2.0_f, 3.0_f), Point3(-4.0_f, 5.0_f, 0.0_f), Point3(2.0_f, -1.0_f, 7.0_f), nullptr);
+        const Triangle tri(Point3(1.0_f, 2.0_f, 3.0_f), Point3(-4.0_f, 5.0_f, 0.0_f), Point3(2.0_f, -1.0_f, 7.0_f), pt::MaterialRef{});
         const pt::Aabb bbox = tri.bounding_box();
 
         REQUIRE_THAT(widen(bbox.x.min), WithinAbs(-4.0, tolerance));
@@ -236,12 +238,13 @@ TEST_CASE("the bounding box encloses every vertex", "[geometry][triangle]") {
 
 TEST_CASE("the hit record carries the triangle's material", "[geometry][triangle]") {
     const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    const pt::Lambertian mat{&albedo};
-    const Triangle tri(v0, v1, v2, &mat);
+    pt::MaterialStore store;
+    const pt::MaterialRef mat = store.add(pt::Lambertian{&albedo});
+    const Triangle tri(v0, v1, v2, mat);
     HitRecord rec;
 
     REQUIRE(tri.hit(ray_from_above(0.25_f, 0.25_f), visible, rec));
-    REQUIRE(rec.mat == &mat);
+    REQUIRE(rec.mat == mat);
 }
 
 TEST_CASE("a small triangle is hit whatever the ray direction is scaled to", "[geometry][triangle]") {
@@ -284,7 +287,7 @@ TEST_CASE("a hit point is rebuilt from the vertices, not from t", "[geometry][tr
     const Point3 a(-1, -1, 2);
     const Point3 b(1.5_f, -0.7_f, 2.6_f);
     const Point3 c(-0.6_f, 1.4_f, 1.5_f);
-    const Triangle tilted(a, b, c, nullptr);
+    const Triangle tilted(a, b, c, pt::MaterialRef{});
     const Vec3 n = unit_vector(cross(b - a, c - a));
 
     const double bound = 4.0 * widen(std::numeric_limits<Float>::epsilon()) * 2.6;

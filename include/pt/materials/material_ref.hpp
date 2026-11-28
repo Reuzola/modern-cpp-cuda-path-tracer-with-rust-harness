@@ -26,6 +26,7 @@ struct MaterialRef {
     // yes costs a fill its coordinates, a wrong no the image.
     bool reads_uv = true;
 
+    // NOLINTNEXTLINE(readability-implicit-bool-conversion): the defaulted <=> promotes the bool member.
     friend constexpr std::strong_ordering operator<=>(const MaterialRef&, const MaterialRef&) noexcept = default;
 };
 

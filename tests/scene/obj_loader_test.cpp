@@ -1,4 +1,5 @@
 #include "pt/geometry/mesh.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/scene/obj_loader.hpp"
@@ -12,15 +13,15 @@
 
 namespace {
 
+using pt::load_obj;
 using pt::MeshData;
 using pt::Point3;
 using pt::SceneError;
-using pt::load_obj;
 using pt::operator""_f;
 using pt_test::LogSilencer;
-using pt_test::TempDir;
 using pt_test::require_uv_near;
 using pt_test::require_vec_near;
+using pt_test::TempDir;
 
 // A single triangle in the z = 0 plane, wound counter-clockwise seen from +z.
 constexpr std::string_view single_triangle = R"(
@@ -249,8 +250,8 @@ TEST_CASE("the loaded buffers satisfy Mesh's invariants", "[scene][obj]") {
 
     // The real contract of this stop: what load_obj returns must be directly
     // constructible as a Mesh, with no fixing up in between.
-    REQUIRE_NOTHROW(pt::Mesh(load_obj(file), nullptr));
+    REQUIRE_NOTHROW(pt::Mesh(load_obj(file), pt::MaterialRef{}));
 
-    const pt::Mesh mesh(load_obj(file), nullptr);
+    const pt::Mesh mesh(load_obj(file), pt::MaterialRef{});
     REQUIRE(mesh.triangle_count() == 1);
 }

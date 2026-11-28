@@ -9,7 +9,8 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/lambertian.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -110,12 +111,12 @@ private:
 
     // One material per primitive: a hit record then identifies which primitive answered,
     // not merely how far away the answer was. Never dereferenced - it is an identity tag.
-    [[nodiscard]] const pt::Material* new_material() { return materials_.create<pt::Lambertian>(&albedo_); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
 
     const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    pt::Arena<pt::Material> materials_;
+    pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
-    const pt::Material* mesh_material_ = new_material(); // Shared by every triangle: material lives on the mesh
+    const pt::MaterialRef mesh_material_ = new_material(); // Shared by every triangle: material lives on the mesh
     std::vector<LevelItem> items_;
     pt::MeshData triangles_;
     std::unique_ptr<pt::Mesh> mesh_;
@@ -215,7 +216,7 @@ public:
         data.normals.clear();
         data.uvs.clear();
 
-        const pt::Material* mat = materials_.create<pt::Lambertian>(&albedo_);
+        const pt::MaterialRef mat = materials_.add(pt::Lambertian{&albedo_});
         meshes_.push_back(std::make_unique<pt::Mesh>(std::move(data), mat));
         const pt::Mesh& mesh = *meshes_.back();
         items_.emplace_back(&mesh);
@@ -234,7 +235,7 @@ public:
 
 private:
     const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    pt::Arena<pt::Material> materials_;
+    pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
     std::vector<std::unique_ptr<pt::Mesh>> meshes_;
     std::vector<LevelItem> items_;

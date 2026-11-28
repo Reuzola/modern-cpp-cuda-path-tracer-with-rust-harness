@@ -182,12 +182,13 @@ src/geometry/bvh.cpp
 ```
 
 Three reasons, in order of weight. A file frequently holds more than one type —
-`material.hpp` declares `Material`, `ScatterRecord`, `SpecularBounce` and
-`DiffuseBounce` — so "file name equals type name" has exceptions from the first
-day. Renaming a file only in case is unreliable in Git across case-insensitive
-filesystems, which this project would never encounter but a contributor on
-macOS or Windows would. And it is the domain's practice: PBRT, Embree, Cycles
-and Mitsuba all pair `PascalCase` types with lowercase file names.
+`material.hpp` declares `ScatterRecord`, `SpecularBounce` and `DiffuseBounce`
+alongside the `Material` concept — so "file name equals type name" has
+exceptions from the first day. Renaming a file only in case is unreliable in
+Git across case-insensitive filesystems, which this project would never
+encounter but a contributor on macOS or Windows would. And it is the domain's
+practice: PBRT, Embree, Cycles and Mitsuba all pair `PascalCase` types with
+lowercase file names.
 
 Headers use `#pragma once`. Includes are quoted and spelled as a full path from
 the include root:

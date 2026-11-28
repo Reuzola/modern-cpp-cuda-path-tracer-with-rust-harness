@@ -1,6 +1,7 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/materials/diffuse_light.hpp"
 #include "pt/materials/lambertian.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
@@ -54,8 +55,8 @@ constexpr int height = 32;
 
     const auto* grey = scene.create_texture<pt::SolidColor>(0.7_f, 0.7_f, 0.7_f);
     const auto* glow = scene.create_texture<pt::SolidColor>(4.0_f, 4.0_f, 4.0_f);
-    const auto* diffuse = scene.create_material<pt::Lambertian>(grey);
-    const auto* light = scene.create_material<pt::DiffuseLight>(glow);
+    const pt::MaterialRef diffuse = scene.create_material<pt::Lambertian>(grey);
+    const pt::MaterialRef light = scene.create_material<pt::DiffuseLight>(glow);
 
     const auto* ball = scene.create_object<pt::Sphere>(pt::Point3{0, 0, 0}, 1.0_f, diffuse);
     const auto* lamp = scene.create_object<pt::Sphere>(pt::Point3{0, 2.5_f, 1}, 0.5_f, light);
@@ -77,7 +78,8 @@ constexpr int height = 32;
     settings.samples_per_pixel = params.samples_per_pixel;
 
     const pt::Camera camera(params.camera, settings.image_width, settings.image_height);
-    const pt::PathIntegrator integrator(scene.world(), scene.media(), scene.importance_targets(), settings.background, params.max_depth);
+    const pt::PathIntegrator integrator(scene.world(), scene.media(), scene.materials(), scene.importance_targets(), settings.background,
+                                        params.max_depth);
     pt::ThreadPool serial(0);
     return pt::Renderer(camera, integrator, settings, serial).render();
 }

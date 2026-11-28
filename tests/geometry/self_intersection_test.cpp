@@ -5,6 +5,7 @@
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -101,7 +102,7 @@ struct SelfHits {
 
     for (int i = 0; i < case_count; ++i) {
         const SphereCase c = generate(sampler);
-        const Sphere sphere(c.center, c.radius, nullptr);
+        const Sphere sphere(c.center, c.radius, pt::MaterialRef{});
         const Point3 target = c.center + c.radius * c.outward;
         const Point3 camera = target + c.camera_distance * camera_direction(sampler, c.outward);
 
@@ -207,7 +208,7 @@ struct TiltedPlane {
 
     return PlanarCase{
         .mesh = nullptr,
-        .surface = std::make_unique<Triangle>(v0, v1, v2, nullptr),
+        .surface = std::make_unique<Triangle>(v0, v1, v2, pt::MaterialRef{}),
         .target = target,
         .outward = unit_vector(cross(v1 - v0, v2 - v0)),
         .camera_distance = sampler.next_scalar(1.0_f, 50.0_f)};
@@ -222,7 +223,7 @@ struct TiltedPlane {
 
     return PlanarCase{
         .mesh = nullptr,
-        .surface = std::make_unique<Quad>(corner, 2.0_f * span * plane.a, 2.0_f * span * plane.b, nullptr),
+        .surface = std::make_unique<Quad>(corner, 2.0_f * span * plane.a, 2.0_f * span * plane.b, pt::MaterialRef{}),
         .target = target,
         .outward = unit_vector(cross(plane.a, plane.b)),
         .camera_distance = sampler.next_scalar(1.0_f, 50.0_f)};
@@ -243,7 +244,7 @@ struct TiltedPlane {
 
     return PlanarCase{
         .mesh = nullptr,
-        .surface = std::make_unique<Triangle>(v0, v1, v2, nullptr),
+        .surface = std::make_unique<Triangle>(v0, v1, v2, pt::MaterialRef{}),
         .target = (1.0_f - b1 - b2) * v0 + b1 * v1 + b2 * v2,
         .outward = unit_vector(cross(v1 - v0, v2 - v0)),
         .camera_distance = sampler.next_scalar(5.0_f, 40.0_f)};
@@ -268,7 +269,7 @@ struct TiltedPlane {
 
     return PlanarCase{
         .mesh = nullptr,
-        .surface = std::make_unique<Triangle>(v0, v1, v2, nullptr),
+        .surface = std::make_unique<Triangle>(v0, v1, v2, pt::MaterialRef{}),
         .target = (1.0_f - b1 - b2) * v0 + b1 * v1 + b2 * v2,
         .outward = unit_vector(cross(v1 - v0, v2 - v0)),
         .camera_distance = sampler.next_scalar(5.0_f, 40.0_f)};
@@ -308,13 +309,13 @@ private:
     pt::SceneNode child;
     Vec3 local_normal;
     if (quad) {
-        square.emplace(corner, 2.0_f * half * plane.a, 2.0_f * half * plane.b, nullptr);
+        square.emplace(corner, 2.0_f * half * plane.a, 2.0_f * half * plane.b, pt::MaterialRef{});
         child = &*square;
         local_normal = unit_vector(cross(plane.a, plane.b));
     } else {
         const Point3 v1 = corner + 3.0_f * half * plane.a;
         const Point3 v2 = corner + 3.0_f * half * plane.b;
-        mesh = std::make_unique<const pt::Mesh>(pt::MeshData{.positions = {corner, v1, v2}, .indices = {0, 1, 2}}, nullptr);
+        mesh = std::make_unique<const pt::Mesh>(pt::MeshData{.positions = {corner, v1, v2}, .indices = {0, 1, 2}}, pt::MaterialRef{});
         child = mesh.get();
         local_normal = unit_vector(cross(v1 - corner, v2 - corner));
     }
@@ -374,7 +375,7 @@ TEST_CASE("near a large sphere the ulp offset alone is not enough", "[geometry][
 
     for (int i = 0; i < case_count; ++i) {
         const SphereCase c = large_sphere_near_origin(sampler);
-        const Sphere sphere(c.center, c.radius, nullptr);
+        const Sphere sphere(c.center, c.radius, pt::MaterialRef{});
         const Point3 target = c.center + c.radius * c.outward;
         const Point3 camera = target + c.camera_distance * camera_direction(sampler, c.outward);
 

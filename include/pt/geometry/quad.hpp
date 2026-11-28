@@ -2,6 +2,7 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/core/sampleable.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -10,8 +11,6 @@
 #include <type_traits>
 
 namespace pt {
-
-class Material;
 
 // /What a quad's intersection test reads: corner, edges, and the normal and inverse basis
 // derived from them once. Trivially copyable for the same reason as SphereShape.
@@ -40,11 +39,11 @@ struct QuadHit {
 [[nodiscard]] bool intersect_quad(const Ray& r, const Interval& ray_t, const QuadShape& quad, QuadHit& out) noexcept;
 
 // Everything a hit carries beyond its distance, for the one candidate that won.
-void fill_quad_record(const Ray& r, const QuadShape& quad, const QuadHit& hit, const Material* mat, HitRecord& rec) noexcept;
+void fill_quad_record(const Ray& r, const QuadShape& quad, const QuadHit& hit, MaterialRef mat, HitRecord& rec) noexcept;
 
 class Quad final : public Hittable, public Sampleable {
 public:
-    Quad(const Point3& q, const Vec3& u, const Vec3& v, const Material* mat);
+    Quad(const Point3& q, const Vec3& u, const Vec3& v, MaterialRef mat);
 
     [[nodiscard]] bool hit(const Ray& r, const Interval& ray_t, HitRecord& rec) const override;
 
@@ -56,11 +55,11 @@ public:
 
     [[nodiscard]] const QuadShape& shape() const noexcept { return shape_; }
 
-    [[nodiscard]] const Material* material() const noexcept { return mat_; }
+    [[nodiscard]] MaterialRef material() const noexcept { return mat_; }
 
 private:
     QuadShape shape_;
-    const Material* mat_ = nullptr;
+    MaterialRef mat_{};
     Aabb bbox_;
     Float area_{}; // Light sampling only: turns the area density into a solid-angle one.
 };

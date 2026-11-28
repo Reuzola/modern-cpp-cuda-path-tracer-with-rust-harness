@@ -6,7 +6,8 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/lambertian.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -54,7 +55,6 @@ const Interval visible{0.0_f, pt::infinity};
 constexpr int rays_per_family = 256;
 
 const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-const pt::Lambertian shared_material{&albedo};
 
 // Primitives of one kind with a material each, offered two ways: as the items a tree is built from, and as
 // the list the reference scans. One material per primitive makes a record name the primitive that answered,
@@ -80,10 +80,10 @@ public:
     [[nodiscard]] Aabb bounds() const { return list_.bounding_box(); }
 
 private:
-    [[nodiscard]] const pt::Material* new_material() { return materials_.create<pt::Lambertian>(&albedo_); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
 
     const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    pt::Arena<pt::Material> materials_;
+    pt::MaterialStore materials_;
     pt::Arena<pt::Hittable> objects_;
     std::vector<LevelItem> items_;
     HittableList list_;
@@ -158,7 +158,6 @@ void fill_quads(Population<Quad>& quads, int count, std::uint64_t seed) {
 
 // Values no hit produces: a field the tree forgets to write keeps one and fails the comparison.
 [[nodiscard]] HitRecord poisoned_record() {
-    static const pt::Lambertian stale{&albedo};
     HitRecord rec;
     rec.p = Point3(-7.0_f, -7.0_f, -7.0_f);
     rec.normal = Vec3(-7.0_f, 0.0_f, 0.0_f);
@@ -168,7 +167,7 @@ void fill_quads(Population<Quad>& quads, int count, std::uint64_t seed) {
     rec.v = -7.0_f;
     rec.spawn_margin = 0.5_f;
     rec.front_face = false;
-    rec.mat = &stale;
+    rec.mat = pt::MaterialRef{.index = 999, .kind = pt::MaterialKind::isotropic, .reads_uv = false};
     return rec;
 }
 
@@ -265,8 +264,11 @@ TEST_CASE("a tree of quads answers exactly like a scan of its quads", "[geometry
 TEST_CASE("a miss leaves the caller's record untouched", "[geometry][primitive_bvh]") {
     // Each ray enters the only leaf's box and misses its primitive, so the leaf test runs and finds
     // no winner. The record is written after traversal, from the winner; without one, nothing is.
+    pt::MaterialStore store;
+    const pt::MaterialRef shared_material = store.add(pt::Lambertian{&albedo});
+
     SECTION("a sphere, passed at its box's corner") {
-        const Sphere ball{Point3(0, 0, 0), 1.0_f, &shared_material};
+        const Sphere ball{Point3(0, 0, 0), 1.0_f, shared_material};
         const TopLevelBvh tree = top_level_of({&ball});
 
         // Inside the box on x and y, outside the sphere: 0.9^2 + 0.9^2 > 1.
@@ -278,7 +280,7 @@ TEST_CASE("a miss leaves the caller's record untouched", "[geometry][primitive_b
 
     SECTION("a parallelogram, passed in a corner its box covers and it does not") {
         // Points are (2a + b, 2b): at y = 0.2 the quad spans x in [0.1, 2.1], the box [0, 3].
-        const Quad sheared{Point3(0, 0, 0), Vec3(2, 0, 0), Vec3(1, 2, 0), &shared_material};
+        const Quad sheared{Point3(0, 0, 0), Vec3(2, 0, 0), Vec3(1, 2, 0), shared_material};
         const TopLevelBvh tree = top_level_of({&sheared});
 
         HitRecord rec = poisoned_record();
@@ -302,11 +304,14 @@ TEST_CASE("a tree keeps nothing of the spheres it was built from", "[geometry][p
     // Spheres and quads are copied in, with their materials. The sphere is destroyed before the query: a
     // tree that kept a pointer to it would read freed memory here, which the sanitizer build reports and an
     // ordinary build may not.
+    pt::MaterialStore store;
+    const pt::MaterialRef shared_material = store.add(pt::Lambertian{&albedo});
+
     std::optional<TopLevelBvh> tree;
     {
         std::vector<Sphere> spheres;
         spheres.reserve(1);
-        spheres.emplace_back(Point3(0, 0, 5), 1.0_f, &shared_material);
+        spheres.emplace_back(Point3(0, 0, 5), 1.0_f, shared_material);
 
         tree.emplace(top_level_of({&spheres.front()}));
     }
@@ -314,5 +319,5 @@ TEST_CASE("a tree keeps nothing of the spheres it was built from", "[geometry][p
     HitRecord rec;
     REQUIRE(tree->hit(Ray(Point3(0, 0, 0), Vec3(0, 0, 1)), visible, rec));
     pt_test::require_near(rec.t, 4.0_f);
-    REQUIRE(rec.mat == &shared_material);
+    REQUIRE(rec.mat == shared_material);
 }

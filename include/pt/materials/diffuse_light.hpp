@@ -10,16 +10,21 @@ namespace pt {
 
 class Sampler;
 
-class DiffuseLight final : public Material {
+class DiffuseLight {
 public:
-    explicit DiffuseLight(const Texture* tex) : Material(texture_reads_uv(tex)), tex_(tex) {}
+    explicit DiffuseLight(const Texture* tex) noexcept : tex_(tex) {}
 
-    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const override;
+    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const;
 
-    [[nodiscard]] Color emitted(const Vec3& incoming, const HitRecord& rec) const override;
+    [[nodiscard]] Color emitted(const Vec3& incoming, const HitRecord& rec) const;
+
+    [[nodiscard]] bool reads_uv() const noexcept { return texture_reads_uv(tex_); }
 
 private:
     const Texture* tex_;
 };
+
+// Fails here, at the type, rather than at whichever store first holds it.
+static_assert(Material<DiffuseLight>);
 
 } // namespace pt

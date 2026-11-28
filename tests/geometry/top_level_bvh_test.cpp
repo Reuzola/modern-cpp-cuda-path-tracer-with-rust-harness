@@ -12,7 +12,8 @@
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/geometry/triangle.hpp"
 #include "pt/materials/lambertian.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -141,7 +142,7 @@ public:
     [[nodiscard]] bool is_top_level(std::size_t index) const noexcept { return index < top_placed_.size(); }
 
 private:
-    [[nodiscard]] const pt::Material* new_material() { return materials_.create<pt::Lambertian>(&albedo_); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
 
     const pt::Sphere* add_sphere(Sampler& sampler, std::vector<Placed>& placed) {
         const Point3 centre{sampler.next_scalar(-10.0_f, 10.0_f), sampler.next_scalar(-10.0_f, 10.0_f), sampler.next_scalar(-10.0_f, 10.0_f)};
@@ -161,7 +162,7 @@ private:
 
     // The mesh as the trees see it, and each of its triangles as a standalone Triangle for the reference.
     const Mesh* add_mesh(Sampler& sampler, std::vector<Placed>& placed) {
-        const pt::Material* material = new_material();
+        const pt::MaterialRef material = new_material();
         meshes_.push_back(std::make_unique<Mesh>(random_triangles(sampler, 24), material));
         const Mesh* mesh = meshes_.back().get();
 
@@ -173,7 +174,7 @@ private:
     }
 
     const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    pt::Arena<pt::Material> materials_;
+    pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
     std::vector<std::unique_ptr<Mesh>> meshes_;
 
@@ -301,8 +302,9 @@ TEST_CASE("an empty top level misses everything", "[geometry][top_level_bvh]") {
 TEST_CASE("a level of one mesh builds exactly the tree its triangles build", "[geometry][top_level_bvh]") {
     Sampler sampler{pt::sampler_seed(45, 0, 0)};
     const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    const pt::Lambertian material{&albedo};
-    const Mesh mesh(random_triangles(sampler, 200), &material);
+    pt::MaterialStore store;
+    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+    const Mesh mesh(random_triangles(sampler, 200), material);
 
     std::vector<Aabb> bounds;
     for (std::size_t i = 0; i < mesh.triangle_count(); ++i) {

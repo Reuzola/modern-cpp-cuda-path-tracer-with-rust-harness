@@ -37,7 +37,13 @@ namespace {
     const int image_height = scene.render.image_height;
 
     const pt::Camera camera(scene.camera, image_width, image_height);
-    const pt::PathIntegrator integrator(scene.world(), scene.media(), scene.importance_targets(), scene.render.background, scene.render.max_depth);
+    const pt::PathIntegrator integrator(
+        scene.world(),
+        scene.media(),
+        scene.materials(),
+        scene.importance_targets(),
+        scene.render.background,
+        scene.render.max_depth);
     const pt::Renderer renderer(camera, integrator, scene.render, pool);
     pt::ConsoleProgressReporter reporter;
 
@@ -94,7 +100,13 @@ namespace {
     const int image_height = scene.render.image_height;
 
     const pt::Camera camera(scene.camera, image_width, image_height);
-    const pt::PathIntegrator integrator(scene.world(), scene.media(), scene.importance_targets(), scene.render.background, scene.render.max_depth);
+    const pt::PathIntegrator integrator(
+        scene.world(),
+        scene.media(),
+        scene.materials(),
+        scene.importance_targets(),
+        scene.render.background,
+        scene.render.max_depth);
     const pt::Renderer renderer(camera, integrator, scene.render, pool);
 
     std::vector<double> render_seconds;

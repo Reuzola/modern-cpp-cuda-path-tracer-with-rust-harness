@@ -35,11 +35,9 @@ using pt::Float;
 using pt::HitRecord;
 using pt::Isotropic;
 using pt::Lambertian;
-using pt::Material;
 using pt::Metal;
 using pt::Point3;
 using pt::Sampler;
-using pt::ScatterRecord;
 using pt::SolidColor;
 using pt::SpecularBounce;
 using pt::SpherePdf;
@@ -66,28 +64,7 @@ using pt_test::require_vec_near;
     return rec;
 }
 
-/// A material that implements nothing but the pure virtual, to reach the base
-/// class's own answers.
-class PlainMaterial final : public Material {
-public:
-    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3&, const HitRecord&, Sampler&) const override {
-        return std::nullopt;
-    }
-};
-
 } // namespace
-
-TEST_CASE("a material emits nothing and carries no density by default", "[materials]") {
-    const PlainMaterial plain;
-    const HitRecord rec = surface(Vec3(0, 0, -1));
-    const Vec3 incoming{0, 0, 1};
-
-    // Metal and Dielectric inherit both of these. The zero density is what makes
-    // a specular bounce skip the PDF weighting entirely: it is never asked to
-    // divide by it.
-    require_color_near(plain.emitted(incoming, rec), Color(0, 0, 0));
-    require_near(plain.scattering_pdf(incoming, rec, incoming), 0.0_f);
-}
 
 TEST_CASE("lambertian scatters into a cosine lobe about the normal", "[materials][lambertian]") {
     const SolidColor albedo{Color(0.4_f, 0.6_f, 0.8_f)};
@@ -434,7 +411,4 @@ TEST_CASE("a material reads uv only through a texture that does", "[materials]")
     // Neither looks anything up.
     REQUIRE_FALSE(Metal{Color(1, 1, 1), 0.0_f}.reads_uv());
     REQUIRE_FALSE(Dielectric{1.5_f}.reads_uv());
-
-    // A material that does not say is taken to read them.
-    REQUIRE(PlainMaterial{}.reads_uv());
 }

@@ -1,5 +1,6 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/sphere.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -38,7 +39,7 @@ const Interval visible{0.0_f, pt::infinity};
 
 // Centred ahead of the origin at distance 5, radius 1: the near root is at 4 and
 // the far one at 6, which keeps every expectation below a round number.
-const Sphere ahead{Point3(0, 0, 5), 1.0_f, nullptr};
+const Sphere ahead{Point3(0, 0, 5), 1.0_f, pt::MaterialRef{}};
 
 const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
@@ -55,7 +56,7 @@ TEST_CASE("a ray through the centre stops at the near surface", "[geometry][sphe
     // the hit counts as a front face.
     require_vec_near(rec.normal, Vec3(0, 0, -1));
     REQUIRE(rec.front_face);
-    REQUIRE(rec.mat == nullptr);
+    REQUIRE(rec.mat == pt::MaterialRef{});
 }
 
 TEST_CASE("a ray starting inside leaves through the far surface", "[geometry][sphere]") {
@@ -116,7 +117,7 @@ TEST_CASE("t is measured in units of the direction, not in world distance", "[ge
 }
 
 TEST_CASE("a negative radius collapses to a point", "[geometry][sphere]") {
-    const Sphere degenerate{Point3(0, 0, 5), -3.0_f, nullptr};
+    const Sphere degenerate{Point3(0, 0, 5), -3.0_f, pt::MaterialRef{}};
 
     // Clamped in the constructor rather than left to the intersection maths: a
     // negative radius squares away and would otherwise produce a normal pointing
@@ -127,7 +128,7 @@ TEST_CASE("a negative radius collapses to a point", "[geometry][sphere]") {
 }
 
 TEST_CASE("uv follows the spherical parameterisation, poles included", "[geometry][sphere]") {
-    const Sphere unit{Point3(0, 0, 0), 1.0_f, nullptr};
+    const Sphere unit{Point3(0, 0, 0), 1.0_f, pt::MaterialRef{}};
     HitRecord rec;
 
     // +x is the middle of the u range and the equator.
@@ -149,7 +150,7 @@ TEST_CASE("uv follows the spherical parameterisation, poles included", "[geometr
 }
 
 TEST_CASE("a moving sphere is where the ray's time says it is", "[geometry][sphere]") {
-    const Sphere moving{Point3(0, 0, 5), Point3(4, 0, 5), 1.0_f, nullptr};
+    const Sphere moving{Point3(0, 0, 5), Point3(4, 0, 5), 1.0_f, pt::MaterialRef{}};
 
     HitRecord rec;
 
@@ -222,7 +223,7 @@ TEST_CASE("sample_direction stays inside the cone and draws two scalars", "[geom
 }
 
 TEST_CASE("sampling a moving sphere aims at its shutter-open centre", "[geometry][sphere]") {
-    const Sphere moving{Point3(0, 0, 5), Point3(20, 0, 5), 1.0_f, nullptr};
+    const Sphere moving{Point3(0, 0, 5), Point3(20, 0, 5), 1.0_f, pt::MaterialRef{}};
     const Point3 origin(0, 0, 0);
 
     Sampler sampler = make_sampler(3);
@@ -243,7 +244,7 @@ TEST_CASE("a distant ray hits a small sphere at the right distance", "[geometry]
     // float: the sphere is reported as grazed at its closest point rather than
     // entered, one radius short, with a normal to match. This is the camera-in-a
     // -large-scene case, and nothing in the scene set was far enough away to show it.
-    const Sphere unit{Point3(0, 0, 0), 1.0_f, nullptr};
+    const Sphere unit{Point3(0, 0, 0), 1.0_f, pt::MaterialRef{}};
     const Ray far_away{Point3(0, 0, -100'000.0_f), Vec3(0, 0, 1)};
 
     HitRecord rec;
@@ -261,7 +262,7 @@ TEST_CASE("a hit is reprojected onto the sphere, within its own margin", "[geome
     // double, where the distance is exact to far below that margin.
     const Point3 center(0, -1000, 0);
     constexpr pt::Float radius = 1000.0_f;
-    const Sphere ground{center, radius, nullptr};
+    const Sphere ground{center, radius, pt::MaterialRef{}};
     Sampler sampler = make_sampler(4);
 
     for (int i = 0; i < 256; ++i) {
@@ -292,8 +293,8 @@ TEST_CASE("the spawn margin follows the radius, never the hit point", "[geometry
     // c = |oc|^2 - r^2 - errs in proportion to the radius alone. Doubling the radius
     // doubles it exactly, a product by two being exact, and a second hit elsewhere
     // on the same sphere carries the same value.
-    const Sphere small{Point3(0, 0, 5), 1.0_f, nullptr};
-    const Sphere large{Point3(0, 0, 5), 2.0_f, nullptr};
+    const Sphere small{Point3(0, 0, 5), 1.0_f, pt::MaterialRef{}};
+    const Sphere large{Point3(0, 0, 5), 2.0_f, pt::MaterialRef{}};
 
     HitRecord centre_hit;
     HitRecord large_hit;
@@ -318,7 +319,7 @@ TEST_CASE("the cone's density is exact at every distance", "[geometry][sphere]")
 
     constexpr pt::Float radius = 0.5_f;
     const auto distance = pt_test::narrow(distance_over_radius * pt_test::widen(radius));
-    const Sphere light{Point3(0, 0, distance), radius, nullptr};
+    const Sphere light{Point3(0, 0, distance), radius, pt::MaterialRef{}};
 
     // From the float values the sphere actually holds, so the reference answers the
     // same question the engine was asked.
@@ -341,7 +342,7 @@ TEST_CASE("pdf_direction stays finite with the shading point on the surface", "[
     // cone opened to a hemisphere, density 1/(2 pi)). Anything else - a NaN from sqrt(1 - x)
     // with x a hair past one, an infinity from a vanishing solid angle - would reach the
     // mixture estimator and stay in the pixel for good.
-    const Sphere unit{Point3(0, 0, 0), 1.0_f, nullptr};
+    const Sphere unit{Point3(0, 0, 0), 1.0_f, pt::MaterialRef{}};
     Sampler sampler = make_sampler(6);
     constexpr double hemisphere_density = 1.0 / (2.0 * std::numbers::pi);
 
@@ -372,7 +373,7 @@ TEST_CASE("directions sampled toward a distant light land on it", "[geometry][sp
     const pt::Float distance_over_radius = GENERATE(300.0_f, 1000.0_f, 3000.0_f);
 
     constexpr pt::Float radius = 0.01_f;
-    const Sphere light{Point3(0.3_f, -0.2_f, distance_over_radius * radius), radius, nullptr};
+    const Sphere light{Point3(0.3_f, -0.2_f, distance_over_radius * radius), radius, pt::MaterialRef{}};
     const Point3 origin(0, 0, 0);
 
     Sampler sampler = make_sampler(5);

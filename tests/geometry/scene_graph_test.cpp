@@ -10,7 +10,8 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/lambertian.hpp"
-#include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -84,7 +85,7 @@ public:
     }
 
     const Mesh* mesh(Sampler& sampler, int triangles) {
-        const pt::Material* material = new_material();
+        const pt::MaterialRef material = new_material();
         meshes_.push_back(std::make_unique<Mesh>(pt_test::random_triangles(sampler, triangles), material));
         const Mesh* mesh = meshes_.back().get();
 
@@ -108,10 +109,10 @@ public:
     [[nodiscard]] const std::vector<const Hittable*>& triangles_of(const Mesh* mesh) const { return triangles_.at(mesh); }
 
 private:
-    [[nodiscard]] const pt::Material* new_material() { return materials_.create<pt::Lambertian>(&albedo_); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
 
     const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
-    pt::Arena<pt::Material> materials_;
+    pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
     std::vector<std::unique_ptr<Mesh>> meshes_;
     std::map<const Mesh*, std::vector<const Hittable*>> triangles_;

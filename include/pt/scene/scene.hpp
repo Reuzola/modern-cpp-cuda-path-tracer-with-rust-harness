@@ -7,6 +7,8 @@
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
@@ -70,9 +72,9 @@ public:
         return textures_.create<T>(std::forward<Args>(args)...);
     }
 
-    template <typename T, typename... Args>
-    [[nodiscard]] const T* create_material(Args&&... args) {
-        return materials_.create<T>(std::forward<Args>(args)...);
+    template <Material T, typename... Args>
+    [[nodiscard]] MaterialRef create_material(Args&&... args) {
+        return materials_.add(T(std::forward<Args>(args)...));
     }
 
     template <typename T, typename... Args>
@@ -103,17 +105,19 @@ public:
     void build_bvh();
 
     // Built at once: a boundary is flattened into a tree of its own and never joins the world.
-    void add_medium(SceneNode boundary, Float density, const Material* phase_function);
+    void add_medium(SceneNode boundary, Float density, MaterialRef phase_function);
 
     [[nodiscard]] std::span<const ConstantMedium> media() const noexcept { return media_; }
 
     [[nodiscard]] const BvhStats& bvh_stats() const noexcept { return bvh_stats_; }
     [[nodiscard]] BvhStats& bvh_stats() noexcept { return bvh_stats_; }
 
+    [[nodiscard]] const MaterialStore& materials() const noexcept { return materials_; }
+
 private:
     // Order is critical: C++ destroys members in reverse. Arenas (owners) must outlive lists (non-owners).
     Arena<Texture> textures_;
-    Arena<Material> materials_;
+    MaterialStore materials_;
     std::vector<std::unique_ptr<Mesh>> meshes_;
     Arena<Hittable> objects_;
     SceneGraph graph_;             // The groups and transforms staged objects are made of

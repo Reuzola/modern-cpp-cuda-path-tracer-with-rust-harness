@@ -1,6 +1,5 @@
 #pragma once
-#include "pt/core/hit_record.hpp"
-#include "pt/geometry/triangle.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include <cassert>
@@ -11,8 +10,6 @@
 #include <vector>
 
 namespace pt {
-
-class Material;
 
 // Texture coordinate for one vertex. Deliberately arithmetic-free: the only
 // operation the engine performs on it is barycentric interpolation.
@@ -53,7 +50,7 @@ struct MeshData {
 // hold its triangles, which copy the corners out and come back here by triangle index for the attributes.
 class Mesh {
 public:
-    Mesh(MeshData data, const Material* mat);
+    Mesh(MeshData data, MaterialRef mat);
     ~Mesh() = default;
 
     // Neither copyable nor movable: a tree keeps a Mesh* to read attributes on a
@@ -117,11 +114,11 @@ public:
 
     [[nodiscard]] std::span<const Uv> uvs() const noexcept { return data_.uvs; }
 
-    [[nodiscard]] const Material* material() const noexcept { return mat_; }
+    [[nodiscard]] MaterialRef material() const noexcept { return mat_; }
 
 private:
     MeshData data_;
-    const Material* mat_ = nullptr;
+    MaterialRef mat_{};
 };
 
 static_assert(!std::is_move_constructible_v<Mesh>);

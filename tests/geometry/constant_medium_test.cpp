@@ -4,6 +4,8 @@
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/materials/isotropic.hpp"
+#include "pt/materials/material_ref.hpp"
+#include "pt/materials/material_store.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -43,7 +45,7 @@ const Interval visible{0.0_f, pt::infinity};
 // Large on purpose: the segment inside is 20 units long, so a sampled free path
 // almost never runs past the far wall and the cases below stay deterministic
 // rather than depending on which draw the seed happens to produce.
-const Sphere cloud{Point3(0, 0, 15), 10.0_f, nullptr};
+const Sphere cloud{Point3(0, 0, 15), 10.0_f, pt::MaterialRef{}};
 
 const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
@@ -69,7 +71,7 @@ const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
 TEST_CASE("the interaction distance is the exponential free path", "[geometry][medium]") {
     constexpr Float density = 0.5_f;
-    const ConstantMedium medium{top_level_of({&cloud}), density, nullptr};
+    const ConstantMedium medium{top_level_of({&cloud}), density, pt::MaterialRef{}};
 
     // The same stream by hand: this pins the transform from a uniform draw to a
     // distance, and pins the number of draws to one at the same time.
@@ -88,7 +90,7 @@ TEST_CASE("the interaction distance is the exponential free path", "[geometry][m
 
 TEST_CASE("the free path is a distance, not a ray parameter", "[geometry][medium]") {
     constexpr Float density = 0.5_f;
-    const ConstantMedium medium{top_level_of({&cloud}), density, nullptr};
+    const ConstantMedium medium{top_level_of({&cloud}), density, pt::MaterialRef{}};
 
     // Twice as long a direction: entry lands at t = 2.5 rather than 5, and the
     // sampled distance has to be divided by the direction's length before it can
@@ -112,8 +114,9 @@ TEST_CASE("the free path is a distance, not a ray parameter", "[geometry][medium
 
 TEST_CASE("the record describes a scattering event, not a surface", "[geometry][medium]") {
     const pt::SolidColor grey{Color(0.5_f, 0.5_f, 0.5_f)};
-    const pt::Isotropic phase{&grey};
-    const ConstantMedium medium{top_level_of({&cloud}), 0.5_f, &phase};
+    pt::MaterialStore store;
+    const pt::MaterialRef phase = store.add(pt::Isotropic{&grey});
+    const ConstantMedium medium{top_level_of({&cloud}), 0.5_f, phase};
 
     Sampler sampler = make_sampler(33);
     const std::optional<Float> t = medium.sample_distance(forward, visible, sampler);
@@ -141,13 +144,13 @@ TEST_CASE("the record describes a scattering event, not a surface", "[geometry][
     REQUIRE(rec.front_face);
     REQUIRE(rec.u == 0.0_f);
     REQUIRE(rec.v == 0.0_f);
-    REQUIRE(rec.mat == &phase);
+    REQUIRE(rec.mat == phase);
 }
 
 TEST_CASE("a thin medium lets rays through", "[geometry][medium]") {
     // Mean free path of a thousand units against a segment of twenty: the sampled
     // distance runs past the far wall every time, and the ray leaves unscattered.
-    const ConstantMedium thin{top_level_of({&cloud}), 0.001_f, nullptr};
+    const ConstantMedium thin{top_level_of({&cloud}), 0.001_f, pt::MaterialRef{}};
 
     Sampler sampler = make_sampler(34);
     int interactions = 0;
@@ -162,7 +165,7 @@ TEST_CASE("a thin medium lets rays through", "[geometry][medium]") {
 }
 
 TEST_CASE("a dense medium scatters immediately", "[geometry][medium]") {
-    const ConstantMedium dense{top_level_of({&cloud}), 50.0_f, nullptr};
+    const ConstantMedium dense{top_level_of({&cloud}), 50.0_f, pt::MaterialRef{}};
 
     Sampler sampler = make_sampler(35);
 
@@ -179,7 +182,7 @@ TEST_CASE("a dense medium scatters immediately", "[geometry][medium]") {
 
 TEST_CASE("the mean free path is the reciprocal of the density", "[geometry][medium]") {
     constexpr Float density = 1.0_f;
-    const ConstantMedium medium{top_level_of({&cloud}), density, nullptr};
+    const ConstantMedium medium{top_level_of({&cloud}), density, pt::MaterialRef{}};
 
     Sampler sampler = make_sampler(36);
 
@@ -207,8 +210,8 @@ TEST_CASE("the mean free path is the reciprocal of the density", "[geometry][med
 
 TEST_CASE("an unbounded boundary carries no medium", "[geometry][medium]") {
     // A quad is a surface, not a volume: the ray enters and never comes out.
-    const Quad open{Point3(-5, -5, 5), Vec3(10, 0, 0), Vec3(0, 10, 0), nullptr};
-    const ConstantMedium impossible{top_level_of({&open}), 1.0_f, nullptr};
+    const Quad open{Point3(-5, -5, 5), Vec3(10, 0, 0), Vec3(0, 10, 0), pt::MaterialRef{}};
+    const ConstantMedium impossible{top_level_of({&open}), 1.0_f, pt::MaterialRef{}};
 
     Sampler sampler = make_sampler(37);
 
@@ -217,12 +220,12 @@ TEST_CASE("an unbounded boundary carries no medium", "[geometry][medium]") {
     REQUIRE_FALSE(impossible.sample_distance(forward, visible, sampler));
 
     // And a ray that misses the boundary entirely stops at the first test.
-    const ConstantMedium normal{top_level_of({&cloud}), 1.0_f, nullptr};
+    const ConstantMedium normal{top_level_of({&cloud}), 1.0_f, pt::MaterialRef{}};
     REQUIRE_FALSE(normal.sample_distance(Ray(Point3(50, 0, 0), Vec3(0, 0, 1)), visible, sampler));
 }
 
 TEST_CASE("the caller's interval clips the segment", "[geometry][medium]") {
-    const ConstantMedium medium{top_level_of({&cloud}), 50.0_f, nullptr};
+    const ConstantMedium medium{top_level_of({&cloud}), 50.0_f, pt::MaterialRef{}};
     Sampler sampler = make_sampler(38);
 
     // Entirely before the volume: nothing to sample.
@@ -240,7 +243,7 @@ TEST_CASE("the caller's interval clips the segment", "[geometry][medium]") {
 }
 
 TEST_CASE("a ray starting inside begins scattering at once", "[geometry][medium]") {
-    const ConstantMedium medium{top_level_of({&cloud}), 1.0_f, nullptr};
+    const ConstantMedium medium{top_level_of({&cloud}), 1.0_f, pt::MaterialRef{}};
 
     // Origin at the centre of the volume, and an interval that reaches behind it.
     // The entry distance is negative there and gets pulled up to the origin, so a
@@ -258,8 +261,8 @@ TEST_CASE("a medium far from the origin still finds its exit", "[geometry][const
     // the resolution of t out here and was doing nothing; the strict interval is
     // what actually separates the two hits.
     constexpr Float scale = 100'000.0_f;
-    const Sphere boundary{Point3(scale, scale, scale), 1.0_f, nullptr};
-    const ConstantMedium medium{top_level_of({&boundary}), 50.0_f, nullptr};
+    const Sphere boundary{Point3(scale, scale, scale), 1.0_f, pt::MaterialRef{}};
+    const ConstantMedium medium{top_level_of({&boundary}), 50.0_f, pt::MaterialRef{}};
 
     const Point3 origin(scale, scale, scale - 10.0_f);
     const Ray r(origin, Vec3(0, 0, 1));
@@ -272,8 +275,8 @@ TEST_CASE("a medium far from the origin still finds its exit", "[geometry][const
 }
 
 TEST_CASE("a mesh boundary holds its medium for a ray that starts inside", "[geometry][medium]") {
-    const pt::Mesh mesh(closed_cube(), nullptr);
-    const ConstantMedium medium{top_level_of({&mesh}), 50.0_f, nullptr};
+    const pt::Mesh mesh(closed_cube(), pt::MaterialRef{});
+    const ConstantMedium medium{top_level_of({&mesh}), 50.0_f, pt::MaterialRef{}};
 
     Sampler sampler = make_sampler(40);
 

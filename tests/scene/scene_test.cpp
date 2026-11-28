@@ -4,6 +4,7 @@
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/materials/lambertian.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
@@ -28,6 +29,7 @@ using pt::HitRecord;
 using pt::Hittable;
 using pt::Interval;
 using pt::Lambertian;
+using pt::MaterialRef;
 using pt::Point3;
 using pt::Quad;
 using pt::Ray;
@@ -81,7 +83,7 @@ TEST_CASE("objects added to a scene reach its world once it is built", "[scene]"
     Scene scene;
 
     const SolidColor* grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
-    const Lambertian* material = scene.create_material<Lambertian>(grey);
+    const MaterialRef material = scene.create_material<Lambertian>(grey);
     const Sphere* sphere = scene.create_object<Sphere>(Point3(0, 0, 5), 1.0_f, material);
 
     scene.add_object(sphere);
@@ -96,8 +98,8 @@ TEST_CASE("objects added to a scene reach its world once it is built", "[scene]"
     REQUIRE(scene.world().hit(forward, visible, rec));
     require_near(rec.t, 4.0_f);
 
-    // The record carries the material through, so a texture created here is
-    // reachable from a hit without any further bookkeeping.
+    // The record carries the material through as a ref into the scene's store,
+    // so a texture created here is reachable from a hit through the scene alone.
     REQUIRE(rec.mat == material);
 }
 
@@ -145,7 +147,7 @@ TEST_CASE("importance targets are collected separately from the world", "[scene]
     Scene scene;
 
     const SolidColor* white = scene.create_texture<SolidColor>(Color(1, 1, 1));
-    const Lambertian* material = scene.create_material<Lambertian>(white);
+    const MaterialRef material = scene.create_material<Lambertian>(white);
     const Quad* light = scene.create_object<Quad>(Point3(-1, -1, 2), Vec3(2, 0, 0), Vec3(0, 2, 0), material);
 
     scene.add_object(light);
@@ -165,7 +167,7 @@ TEST_CASE("media live beside the world, not inside it", "[scene]") {
     Scene scene;
 
     const SolidColor* smoke = scene.create_texture<SolidColor>(Color(0.2_f, 0.2_f, 0.2_f));
-    const Lambertian* phase = scene.create_material<Lambertian>(smoke);
+    const MaterialRef phase = scene.create_material<Lambertian>(smoke);
     const Sphere* boundary = scene.create_object<Sphere>(Point3(0, 0, 15), 10.0_f, phase);
 
     scene.add_medium(boundary, 0.5_f, phase);
@@ -189,7 +191,7 @@ TEST_CASE("building the world puts every staged object in it", "[scene]") {
     Scene scene;
 
     const SolidColor* grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
-    const Lambertian* material = scene.create_material<Lambertian>(grey);
+    const MaterialRef material = scene.create_material<Lambertian>(grey);
 
     for (int i = 0; i < 16; ++i) {
         const Float z = 5.0_f + static_cast<Float>(i);
@@ -217,7 +219,7 @@ TEST_CASE("a moved scene still points at its own objects", "[scene]") {
     Scene source;
 
     const SolidColor* grey = source.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
-    const Lambertian* material = source.create_material<Lambertian>(grey);
+    const MaterialRef material = source.create_material<Lambertian>(grey);
     source.add_object(source.create_object<Sphere>(Point3(0, 0, 5), 1.0_f, material));
     source.build_bvh();
     source.render.image_width = 321;

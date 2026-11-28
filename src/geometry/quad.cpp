@@ -1,5 +1,6 @@
 #include "pt/geometry/quad.hpp"
 #include "pt/core/hit_record.hpp"
+#include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -63,7 +64,7 @@ bool intersect_quad(const Ray& r, const Interval& ray_t, const QuadShape& quad, 
     return true;
 }
 
-void fill_quad_record(const Ray& r, const QuadShape& quad, const QuadHit& hit, const Material* mat, HitRecord& rec) noexcept {
+void fill_quad_record(const Ray& r, const QuadShape& quad, const QuadHit& hit, MaterialRef mat, HitRecord& rec) noexcept {
     rec.t = hit.t;
     rec.p = quad.q + hit.alpha * quad.u + hit.beta * quad.v; // Rebuilt from the quad's own data; r.at(t) would carry the error of a long t.
     rec.spawn_margin = 0.0_f;                                // Covered by the conservative distance test; written because records are reused.
@@ -73,7 +74,7 @@ void fill_quad_record(const Ray& r, const QuadShape& quad, const QuadHit& hit, c
     rec.set_face_normal(r, quad.normal);
 }
 
-Quad::Quad(const Point3& q, const Vec3& u, const Vec3& v, const Material* mat)
+Quad::Quad(const Point3& q, const Vec3& u, const Vec3& v, MaterialRef mat)
     : shape_(make_quad_shape(q, u, v)), mat_(mat), bbox_(quad_bounds(shape_)), area_(cross(u, v).length()) {}
 
 bool Quad::hit(const Ray& r, const Interval& ray_t, HitRecord& rec) const {
