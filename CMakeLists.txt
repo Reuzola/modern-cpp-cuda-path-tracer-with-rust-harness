@@ -175,6 +175,7 @@ add_library(pathtracer_core STATIC
   src/materials/isotropic.cpp
   src/materials/lambertian.cpp
   src/materials/material.cpp
+  src/materials/material_store.cpp
   src/materials/metal.cpp
 
   src/sampling/cosine_pdf.cpp

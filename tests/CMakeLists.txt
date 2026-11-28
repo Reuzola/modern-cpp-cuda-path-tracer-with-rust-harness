@@ -44,6 +44,7 @@ add_executable(pathtracer_tests
   io/image_io_test.cpp
 
   materials/material_test.cpp
+  materials/material_store_test.cpp
 
   sampling/pdf_test.cpp
 
