@@ -78,7 +78,7 @@ TEST_CASE("a fresh record carries no material and no distance", "[core][hit_reco
     // and the one thing it answers is that uv will be read - the safe answer for
     // a fill that has nothing to ask.
     REQUIRE(rec.mat == pt::MaterialRef{});
-    REQUIRE(rec.mat.reads_uv);
+    REQUIRE(rec.mat.reads_uv());
     REQUIRE(rec.t == 0.0_f);
     REQUIRE(rec.u == 0.0_f);
     REQUIRE(rec.v == 0.0_f);

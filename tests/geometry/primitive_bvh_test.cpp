@@ -167,7 +167,7 @@ void fill_quads(Population<Quad>& quads, int count, std::uint64_t seed) {
     rec.v = -7.0_f;
     rec.spawn_margin = 0.5_f;
     rec.front_face = false;
-    rec.mat = pt::MaterialRef{.index = 999, .kind = pt::MaterialKind::isotropic, .reads_uv = false};
+    rec.mat = pt::MaterialRef(pt::MaterialKind::isotropic, 999, false);
     return rec;
 }
 

@@ -73,14 +73,14 @@ TEST_CASE("a ref counts its index within its own kind", "[materials][store]") {
 
     // Every kind numbers its own array from zero: a metal added between two
     // diffuse materials does not push the second one to index 2.
-    REQUIRE(first.kind == MaterialKind::lambertian);
-    REQUIRE(first.index == 0);
-    REQUIRE(mirror.kind == MaterialKind::metal);
-    REQUIRE(mirror.index == 0);
-    REQUIRE(second.kind == MaterialKind::lambertian);
-    REQUIRE(second.index == 1);
-    REQUIRE(glass.kind == MaterialKind::dielectric);
-    REQUIRE(glass.index == 0);
+    REQUIRE(first.kind() == MaterialKind::lambertian);
+    REQUIRE(first.index() == 0);
+    REQUIRE(mirror.kind() == MaterialKind::metal);
+    REQUIRE(mirror.index() == 0);
+    REQUIRE(second.kind() == MaterialKind::lambertian);
+    REQUIRE(second.index() == 1);
+    REQUIRE(glass.kind() == MaterialKind::dielectric);
+    REQUIRE(glass.index() == 0);
 }
 
 TEST_CASE("visit reaches every kind as its own type", "[materials][store]") {
@@ -130,18 +130,18 @@ TEST_CASE("a ref says whether its material reads uv", "[materials][store]") {
 
     // A fill reads this bit instead of asking the material, so the bit has to
     // carry the material's own answer for every kind that can have one.
-    REQUIRE_FALSE(store.add(Lambertian{&solid}).reads_uv);
-    REQUIRE(store.add(Lambertian{&probe}).reads_uv);
-    REQUIRE_FALSE(store.add(DiffuseLight{&solid}).reads_uv);
-    REQUIRE(store.add(DiffuseLight{&probe}).reads_uv);
-    REQUIRE_FALSE(store.add(Isotropic{&solid}).reads_uv);
-    REQUIRE(store.add(Isotropic{&probe}).reads_uv);
-    REQUIRE_FALSE(store.add(Metal{Color(1, 1, 1), 0.0_f}).reads_uv);
-    REQUIRE_FALSE(store.add(Dielectric{1.5_f}).reads_uv);
+    REQUIRE_FALSE(store.add(Lambertian{&solid}).reads_uv());
+    REQUIRE(store.add(Lambertian{&probe}).reads_uv());
+    REQUIRE_FALSE(store.add(DiffuseLight{&solid}).reads_uv());
+    REQUIRE(store.add(DiffuseLight{&probe}).reads_uv());
+    REQUIRE_FALSE(store.add(Isotropic{&solid}).reads_uv());
+    REQUIRE(store.add(Isotropic{&probe}).reads_uv());
+    REQUIRE_FALSE(store.add(Metal{Color(1, 1, 1), 0.0_f}).reads_uv());
+    REQUIRE_FALSE(store.add(Dielectric{1.5_f}).reads_uv());
 
     // A ref made without a store - what a primitive built outside a scene
     // carries - gives the safe answer.
-    REQUIRE(MaterialRef{}.reads_uv);
+    REQUIRE(MaterialRef{}.reads_uv());
 }
 
 TEST_CASE("a kind that does not emit or carry a density answers as if it did", "[materials][store]") {
@@ -180,4 +180,21 @@ TEST_CASE("refs compare by what they name", "[materials][store]") {
     REQUIRE(copy == a);
     REQUIRE(a != b);
     REQUIRE((a < b) != (b < a));
+}
+
+TEST_CASE("a ref keeps its fields apart in its one word", "[materials][store]") {
+    // Each field at its extreme next to the others at theirs: an index that reached into
+    // the flag or the kind bits, or a kind into the flag, shows in one of the three reads.
+    const MaterialRef high(MaterialKind::isotropic, MaterialRef::max_index, false);
+    REQUIRE(high.kind() == MaterialKind::isotropic);
+    REQUIRE(high.index() == MaterialRef::max_index);
+    REQUIRE_FALSE(high.reads_uv());
+
+    const MaterialRef low(MaterialKind::lambertian, 0, true);
+    REQUIRE(low.kind() == MaterialKind::lambertian);
+    REQUIRE(low.index() == 0);
+    REQUIRE(low.reads_uv());
+
+    // The ref a primitive built without a scene carries.
+    REQUIRE(MaterialRef{} == low);
 }

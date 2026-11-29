@@ -55,22 +55,22 @@ private:
 
 template <typename F>
 decltype(auto) MaterialStore::visit(MaterialRef ref, F&& f) const {
-    switch (ref.kind) {
+    switch (ref.kind()) {
     case MaterialKind::lambertian:
-        assert(ref.index < lambertians_.size());
-        return std::invoke(std::forward<F>(f), lambertians_[ref.index]);
+        assert(ref.index() < lambertians_.size());
+        return std::invoke(std::forward<F>(f), lambertians_[ref.index()]);
     case MaterialKind::metal:
-        assert(ref.index < metals_.size());
-        return std::invoke(std::forward<F>(f), metals_[ref.index]);
+        assert(ref.index() < metals_.size());
+        return std::invoke(std::forward<F>(f), metals_[ref.index()]);
     case MaterialKind::dielectric:
-        assert(ref.index < dielectrics_.size());
-        return std::invoke(std::forward<F>(f), dielectrics_[ref.index]);
+        assert(ref.index() < dielectrics_.size());
+        return std::invoke(std::forward<F>(f), dielectrics_[ref.index()]);
     case MaterialKind::diffuse_light:
-        assert(ref.index < diffuse_lights_.size());
-        return std::invoke(std::forward<F>(f), diffuse_lights_[ref.index]);
+        assert(ref.index() < diffuse_lights_.size());
+        return std::invoke(std::forward<F>(f), diffuse_lights_[ref.index()]);
     case MaterialKind::isotropic:
-        assert(ref.index < isotropics_.size());
-        return std::invoke(std::forward<F>(f), isotropics_[ref.index]);
+        assert(ref.index() < isotropics_.size());
+        return std::invoke(std::forward<F>(f), isotropics_[ref.index()]);
     }
 
     unreachable();

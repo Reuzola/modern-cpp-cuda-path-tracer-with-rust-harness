@@ -118,7 +118,7 @@ void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, Materi
 
     // Coordinates only for a material that reads them: the two inverse trigonometric calls are
     // most of a sphere's fill, and a solid colour, a metal or a glass never looks at them.
-    if (mat.reads_uv) {
+    if (mat.reads_uv()) {
         const auto [u, v] = sphere_uv(outward_normal);
         rec.u = u;
         rec.v = v;
