@@ -13,7 +13,7 @@
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/textures/solid_color.hpp"
-#include "support/probe_texture.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "support/test_support.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
@@ -38,7 +38,6 @@ using pt::SolidColor;
 using pt::Vec3;
 using pt::operator""_f;
 using pt_test::make_sampler;
-using pt_test::ProbeTexture;
 using pt_test::require_color_near;
 using pt_test::require_near;
 
@@ -63,12 +62,12 @@ template <typename T>
 } // namespace
 
 TEST_CASE("a ref counts its index within its own kind", "[materials][store]") {
-    const SolidColor grey{Color(0.5_f, 0.5_f, 0.5_f)};
     MaterialStore store;
+    const pt::TextureRef grey = store.textures().add(SolidColor{Color(0.5_f, 0.5_f, 0.5_f)});
 
-    const MaterialRef first = store.add(Lambertian{&grey});
+    const MaterialRef first = store.add(Lambertian{grey});
     const MaterialRef mirror = store.add(Metal{Color(1, 1, 1), 0.0_f});
-    const MaterialRef second = store.add(Lambertian{&grey});
+    const MaterialRef second = store.add(Lambertian{grey});
     const MaterialRef glass = store.add(Dielectric{1.5_f});
 
     // Every kind numbers its own array from zero: a metal added between two
@@ -84,14 +83,14 @@ TEST_CASE("a ref counts its index within its own kind", "[materials][store]") {
 }
 
 TEST_CASE("visit reaches every kind as its own type", "[materials][store]") {
-    const SolidColor grey{Color(0.5_f, 0.5_f, 0.5_f)};
     MaterialStore store;
+    const pt::TextureRef grey = store.textures().add(SolidColor{Color(0.5_f, 0.5_f, 0.5_f)});
 
-    const MaterialRef lambertian = store.add(Lambertian{&grey});
+    const MaterialRef lambertian = store.add(Lambertian{grey});
     const MaterialRef metal = store.add(Metal{Color(1, 1, 1), 0.0_f});
     const MaterialRef dielectric = store.add(Dielectric{1.5_f});
-    const MaterialRef light = store.add(DiffuseLight{&grey});
-    const MaterialRef medium = store.add(Isotropic{&grey});
+    const MaterialRef light = store.add(DiffuseLight{grey});
+    const MaterialRef medium = store.add(Isotropic{grey});
 
     // One check per switch case: two cases swapped, or one falling through to
     // the next, would hand a kind's index to another kind's array.
@@ -103,12 +102,12 @@ TEST_CASE("visit reaches every kind as its own type", "[materials][store]") {
 }
 
 TEST_CASE("visit reaches the entry the index names", "[materials][store]") {
-    const SolidColor red{Color(0.9_f, 0.1_f, 0.1_f)};
-    const SolidColor blue{Color(0.1_f, 0.1_f, 0.9_f)};
     MaterialStore store;
+    const pt::TextureRef red = store.textures().add(SolidColor{Color(0.9_f, 0.1_f, 0.1_f)});
+    const pt::TextureRef blue = store.textures().add(SolidColor{Color(0.1_f, 0.1_f, 0.9_f)});
 
-    const MaterialRef first = store.add(Lambertian{&red});
-    const MaterialRef second = store.add(Lambertian{&blue});
+    const MaterialRef first = store.add(Lambertian{red});
+    const MaterialRef second = store.add(Lambertian{blue});
 
     const HitRecord rec = surface(Vec3(0, 1, 0));
     Sampler sampler = make_sampler(201);
@@ -124,18 +123,18 @@ TEST_CASE("visit reaches the entry the index names", "[materials][store]") {
 }
 
 TEST_CASE("a ref says whether its material reads uv", "[materials][store]") {
-    const SolidColor solid{Color(0.5_f, 0.5_f, 0.5_f)};
-    const ProbeTexture probe{Color(0.5_f, 0.5_f, 0.5_f)};
     MaterialStore store;
+    const pt::TextureRef solid = store.textures().add(SolidColor{Color(0.5_f, 0.5_f, 0.5_f)});
+    const pt::TextureRef probe(pt::TextureKind::image, 0, true);
 
     // A fill reads this bit instead of asking the material, so the bit has to
     // carry the material's own answer for every kind that can have one.
-    REQUIRE_FALSE(store.add(Lambertian{&solid}).reads_uv());
-    REQUIRE(store.add(Lambertian{&probe}).reads_uv());
-    REQUIRE_FALSE(store.add(DiffuseLight{&solid}).reads_uv());
-    REQUIRE(store.add(DiffuseLight{&probe}).reads_uv());
-    REQUIRE_FALSE(store.add(Isotropic{&solid}).reads_uv());
-    REQUIRE(store.add(Isotropic{&probe}).reads_uv());
+    REQUIRE_FALSE(store.add(Lambertian{solid}).reads_uv());
+    REQUIRE(store.add(Lambertian{probe}).reads_uv());
+    REQUIRE_FALSE(store.add(DiffuseLight{solid}).reads_uv());
+    REQUIRE(store.add(DiffuseLight{probe}).reads_uv());
+    REQUIRE_FALSE(store.add(Isotropic{solid}).reads_uv());
+    REQUIRE(store.add(Isotropic{probe}).reads_uv());
     REQUIRE_FALSE(store.add(Metal{Color(1, 1, 1), 0.0_f}).reads_uv());
     REQUIRE_FALSE(store.add(Dielectric{1.5_f}).reads_uv());
 
@@ -145,13 +144,13 @@ TEST_CASE("a ref says whether its material reads uv", "[materials][store]") {
 }
 
 TEST_CASE("a kind that does not emit or carry a density answers as if it did", "[materials][store]") {
-    const SolidColor grey{Color(0.5_f, 0.5_f, 0.5_f)};
-    const SolidColor glow{Color(4, 3, 2)};
     MaterialStore store;
+    const pt::TextureRef grey = store.textures().add(SolidColor{Color(0.5_f, 0.5_f, 0.5_f)});
+    const pt::TextureRef glow = store.textures().add(SolidColor{Color(4, 3, 2)});
 
-    const MaterialRef diffuse = store.add(Lambertian{&grey});
+    const MaterialRef diffuse = store.add(Lambertian{grey});
     const MaterialRef mirror = store.add(Metal{Color(1, 1, 1), 0.0_f});
-    const MaterialRef light = store.add(DiffuseLight{&glow});
+    const MaterialRef light = store.add(DiffuseLight{glow});
 
     const HitRecord rec = surface(Vec3(0, 1, 0));
     const Vec3 incoming{0, -1, 0};
@@ -168,11 +167,11 @@ TEST_CASE("a kind that does not emit or carry a density answers as if it did", "
 }
 
 TEST_CASE("refs compare by what they name", "[materials][store]") {
-    const SolidColor grey{Color(0.5_f, 0.5_f, 0.5_f)};
     MaterialStore store;
+    const pt::TextureRef grey = store.textures().add(SolidColor{Color(0.5_f, 0.5_f, 0.5_f)});
 
-    const MaterialRef a = store.add(Lambertian{&grey});
-    const MaterialRef b = store.add(Lambertian{&grey});
+    const MaterialRef a = store.add(Lambertian{grey});
+    const MaterialRef b = store.add(Lambertian{grey});
     const MaterialRef copy = a;
 
     // Two materials built alike are still two materials: a mesh cached under

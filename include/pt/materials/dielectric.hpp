@@ -7,13 +7,14 @@
 
 namespace pt {
 
+class TextureStore;
 class Sampler;
 
 class Dielectric {
 public:
     explicit Dielectric(Float refraction_index) noexcept : refraction_index_(refraction_index) {}
 
-    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const;
+    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, const TextureStore&, Sampler& sampler) const;
 
     [[nodiscard]] constexpr bool reads_uv() const noexcept { return false; }
 

@@ -4,13 +4,12 @@
 #include "pt/materials/lambertian.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/test_support.hpp"
 #include "support/top_level_support.hpp"
@@ -183,9 +182,10 @@ TEST_CASE("a mesh rejects buffers it cannot index safely", "[geometry][mesh]") {
 }
 
 TEST_CASE("a mesh's tree intersects exactly like a standalone triangle", "[geometry][mesh]") {
-    const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    // A ref no lookup follows: geometry never shades, and reads only the uv bit.
+    const pt::TextureRef albedo{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore store;
-    const pt::MaterialRef mat = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef mat = store.add(pt::Lambertian{albedo});
 
     const Mesh mesh = quad_mesh(mat);
     const TopLevelBvh tree = top_level_of({&mesh});

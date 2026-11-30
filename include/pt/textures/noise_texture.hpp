@@ -9,15 +9,19 @@ namespace pt {
 
 class Sampler;
 
-class NoiseTexture final : public Texture {
+class NoiseTexture {
 public:
-    NoiseTexture(Float scale, Sampler& sampler) : Texture(false), noise_(sampler), scale_(scale) {}
+    NoiseTexture(Float scale, Sampler& sampler) noexcept : noise_(sampler), scale_(scale) {}
 
-    [[nodiscard]] Color value(Float u, Float v, const Point3& p) const override;
+    [[nodiscard]] Color value(Float u, Float v, const Point3& p) const;
+
+    [[nodiscard]] constexpr bool reads_uv() const noexcept { return false; }
 
 private:
     Perlin noise_;
     Float scale_{};
 };
+
+static_assert(LeafTexture<NoiseTexture>);
 
 } // namespace pt

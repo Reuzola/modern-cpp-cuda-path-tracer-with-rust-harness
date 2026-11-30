@@ -15,6 +15,7 @@
 #include "pt/post/tonemap.hpp"
 #include "pt/sampling/importance_targets.hpp"
 #include "pt/textures/texture.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -67,9 +68,9 @@ public:
     // Where groups and transforms are created; the objects they hold come from create_object() and create_mesh().
     [[nodiscard]] SceneGraph& graph() noexcept { return graph_; }
 
-    template <typename T, typename... Args>
-    [[nodiscard]] const T* create_texture(Args&&... args) {
-        return textures_.create<T>(std::forward<Args>(args)...);
+    template <Texture T, typename... Args>
+    [[nodiscard]] TextureRef create_texture(Args&&... args) {
+        return materials_.textures().add(T(std::forward<Args>(args)...));
     }
 
     template <Material T, typename... Args>
@@ -116,7 +117,6 @@ public:
 
 private:
     // Order is critical: C++ destroys members in reverse. Arenas (owners) must outlive lists (non-owners).
-    Arena<Texture> textures_;
     MaterialStore materials_;
     std::vector<std::unique_ptr<Mesh>> meshes_;
     Arena<Hittable> objects_;

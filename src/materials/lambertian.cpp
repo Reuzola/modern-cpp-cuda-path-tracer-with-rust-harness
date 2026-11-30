@@ -6,14 +6,14 @@
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/sampling/cosine_pdf.hpp"
-#include "pt/textures/texture.hpp"
+#include "pt/textures/texture_store.hpp"
 #include <algorithm>
 #include <optional>
 
 namespace pt {
 
-std::optional<ScatterRecord> Lambertian::scatter(const Vec3&, const HitRecord& rec, Sampler&) const {
-    return ScatterRecord{.attenuation = tex_->value(rec.u, rec.v, rec.p), .bounce = DiffuseBounce{.sampling_pdf = CosinePdf(rec.normal)}};
+std::optional<ScatterRecord> Lambertian::scatter(const Vec3&, const HitRecord& rec, const TextureStore& textures, Sampler&) const {
+    return ScatterRecord{.attenuation = textures.value(albedo_, rec.u, rec.v, rec.p), .bounce = DiffuseBounce{.sampling_pdf = CosinePdf(rec.normal)}};
 }
 
 Float Lambertian::scattering_pdf(const Vec3&, const HitRecord& rec, const Vec3& scattered) const {

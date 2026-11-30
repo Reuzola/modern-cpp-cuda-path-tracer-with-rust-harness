@@ -7,7 +7,6 @@
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -15,7 +14,7 @@
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/scene/obj_loader.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "support/top_level_support.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -50,7 +49,8 @@ const Interval visible{0.0_f, pt::infinity};
 // pays for another pass of the brute-force reference.
 constexpr int rays_per_family = 256;
 
-const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+// A ref no lookup follows: geometry never shades, and reads only the uv bit.
+const pt::TextureRef albedo{pt::TextureKind::solid_color, 0, false};
 
 // A wavy grid of shared vertices, so neighbouring triangles' boxes overlap; with vertex normals that
 // differ from the flat ones, so interpolation is visible; and with UVs, so every attribute path runs.
@@ -228,7 +228,7 @@ TEST_CASE("a triangle tree answers exactly like a scan of its mesh", "[geometry]
     // Build settings change only the tree's shape, so they run on the mesh that exercises every attribute
     // path; the loaded meshes bring the loader's data, which does not depend on the shape.
     pt::MaterialStore store;
-    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material = store.add(pt::Lambertian{albedo});
 
     SECTION("a procedural mesh with vertex normals and UVs, under every build path") {
         const BvhBuildSettings settings =
@@ -246,7 +246,7 @@ TEST_CASE("a triangle tree answers exactly like a scan of its mesh", "[geometry]
 
 TEST_CASE("a triangle tree's bounds are the union of its triangles", "[geometry][mesh_bvh]") {
     pt::MaterialStore store;
-    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material = store.add(pt::Lambertian{albedo});
     const Mesh mesh(wavy_grid(8), material);
     const TopLevelBvh tree = top_level_of({&mesh});
 
@@ -268,7 +268,7 @@ TEST_CASE("a triangle tree's bounds are the union of its triangles", "[geometry]
 
 TEST_CASE("a miss leaves the caller's record untouched", "[geometry][mesh_bvh]") {
     pt::MaterialStore store;
-    const pt::MaterialRef material = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material = store.add(pt::Lambertian{albedo});
     const Mesh mesh(wavy_grid(8), material);
     const TopLevelBvh tree = top_level_of({&mesh});
 

@@ -12,7 +12,6 @@
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -20,7 +19,7 @@
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/scene/obj_loader.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/top_level_support.hpp"
@@ -111,9 +110,10 @@ private:
 
     // One material per primitive: a hit record then identifies which primitive answered,
     // not merely how far away the answer was. Never dereferenced - it is an identity tag.
-    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{albedo_}); }
 
-    const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    // A ref no lookup follows: geometry never shades, and reads only the uv bit.
+    const pt::TextureRef albedo_{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
     const pt::MaterialRef mesh_material_ = new_material(); // Shared by every triangle: material lives on the mesh
@@ -216,7 +216,7 @@ public:
         data.normals.clear();
         data.uvs.clear();
 
-        const pt::MaterialRef mat = materials_.add(pt::Lambertian{&albedo_});
+        const pt::MaterialRef mat = materials_.add(pt::Lambertian{albedo_});
         meshes_.push_back(std::make_unique<pt::Mesh>(std::move(data), mat));
         const pt::Mesh& mesh = *meshes_.back();
         items_.emplace_back(&mesh);
@@ -234,7 +234,7 @@ public:
     [[nodiscard]] Aabb bounds() const { return list_.bounding_box(); }
 
 private:
-    const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    const pt::TextureRef albedo_{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
     std::vector<std::unique_ptr<pt::Mesh>> meshes_;

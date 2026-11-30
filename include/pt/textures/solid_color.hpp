@@ -6,15 +6,19 @@
 
 namespace pt {
 
-class SolidColor final : public Texture {
+class SolidColor {
 public:
-    explicit SolidColor(const Color& albedo) : Texture(false), albedo_(albedo) {}
-    SolidColor(Float r, Float g, Float b) : SolidColor(Color(r, g, b)) {}
+    explicit SolidColor(const Color& albedo) noexcept : albedo_(albedo) {}
+    SolidColor(Float r, Float g, Float b) noexcept : SolidColor(Color(r, g, b)) {}
 
-    [[nodiscard]] Color value(Float u, Float v, const Point3& p) const override;
+    [[nodiscard]] Color value(Float u, Float v, const Point3& p) const;
+
+    [[nodiscard]] constexpr bool reads_uv() const noexcept { return false; }
 
 private:
     Color albedo_;
 };
+
+static_assert(LeafTexture<SolidColor>);
 
 } // namespace pt

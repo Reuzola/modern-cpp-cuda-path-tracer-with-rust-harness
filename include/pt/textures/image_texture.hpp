@@ -8,14 +8,18 @@
 
 namespace pt {
 
-class ImageTexture final : public Texture {
+class ImageTexture {
 public:
-    explicit ImageTexture(const std::string& filename) : Texture(true), image_(filename) {}
+    explicit ImageTexture(const std::string& filename) : image_(filename) {}
 
-    [[nodiscard]] Color value(Float u, Float v, const Point3& p) const override;
+    [[nodiscard]] Color value(Float u, Float v, const Point3& p) const;
+
+    [[nodiscard]] constexpr bool reads_uv() const noexcept { return true; }
 
 private:
     ImageLoader image_;
 };
+
+static_assert(LeafTexture<ImageTexture>);
 
 } // namespace pt

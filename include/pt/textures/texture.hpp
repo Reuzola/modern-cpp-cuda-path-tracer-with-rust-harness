@@ -2,29 +2,31 @@
 #include "pt/math/color.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
+#include "pt/textures/texture_ref.hpp"
+#include <concepts>
 
 namespace pt {
 
-class Texture {
-public:
-    virtual ~Texture();
+// What a texture is: a colour for where a surface was met - its u and v, and
+// the point - or the name of the texture that gives one. Not required to be
+// trivially copyable: an image owns its pixels, which a device keeps in a
+// texture object of its own rather than in the record.
 
-    [[nodiscard]] virtual Color value(Float u, Float v, const Point3& p) const = 0;
-
-    // Whether a lookup can depend on u and v. Fixed when the texture is built, so a fill can ask before computing
-    // coordinates no lookup would read.
-    [[nodiscard]] bool reads_uv() const noexcept { return reads_uv_; }
-
-protected:
-    // A texture that does not say is taken to read uv: a wrong yes costs a fill its coordinates, a wrong no the image.
-    Texture() noexcept = default;
-    explicit Texture(bool reads_uv) noexcept : reads_uv_(reads_uv) {}
-
-private:
-    bool reads_uv_ = true;
+// Answers a lookup with a colour of its own.
+template <typename T>
+concept LeafTexture = requires(const T& texture, Float u, Float v, const Point3& p) {
+    { texture.value(u, v, p) } -> std::same_as<Color>;
+    { texture.reads_uv() } noexcept -> std::same_as<bool>;
 };
 
-// The same question about a texture that may be missing, which is answered the safe way.
-[[nodiscard]] inline bool texture_reads_uv(const Texture* texture) noexcept { return texture == nullptr || texture->reads_uv(); }
+// Answers a lookup by naming the texture that answers it: which child, and nothing else.
+template <typename T>
+concept SelectorTexture = requires(const T& texture, const Point3& p) {
+    { texture.pick(p) } noexcept -> std::same_as<TextureRef>;
+    { texture.reads_uv() } noexcept -> std::same_as<bool>;
+};
+
+template <typename T>
+concept Texture = LeafTexture<T> || SelectorTexture<T>;
 
 } // namespace pt

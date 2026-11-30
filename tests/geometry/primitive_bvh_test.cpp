@@ -9,14 +9,13 @@
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/sampler.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/test_support.hpp"
@@ -54,7 +53,8 @@ const Interval visible{0.0_f, pt::infinity};
 // from the wrong one, a superseded candidate filled in - show on almost every hit.
 constexpr int rays_per_family = 256;
 
-const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+// A ref no lookup follows: geometry never shades, and reads only the uv bit.
+const pt::TextureRef albedo{pt::TextureKind::solid_color, 0, false};
 
 // Primitives of one kind with a material each, offered two ways: as the items a tree is built from, and as
 // the list the reference scans. One material per primitive makes a record name the primitive that answered,
@@ -80,9 +80,9 @@ public:
     [[nodiscard]] Aabb bounds() const { return list_.bounding_box(); }
 
 private:
-    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{albedo_}); }
 
-    const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    const pt::TextureRef albedo_{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore materials_;
     pt::Arena<pt::Hittable> objects_;
     std::vector<LevelItem> items_;
@@ -265,7 +265,7 @@ TEST_CASE("a miss leaves the caller's record untouched", "[geometry][primitive_b
     // Each ray enters the only leaf's box and misses its primitive, so the leaf test runs and finds
     // no winner. The record is written after traversal, from the winner; without one, nothing is.
     pt::MaterialStore store;
-    const pt::MaterialRef shared_material = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef shared_material = store.add(pt::Lambertian{albedo});
 
     SECTION("a sphere, passed at its box's corner") {
         const Sphere ball{Point3(0, 0, 0), 1.0_f, shared_material};
@@ -305,7 +305,7 @@ TEST_CASE("a tree keeps nothing of the spheres it was built from", "[geometry][p
     // tree that kept a pointer to it would read freed memory here, which the sanitizer build reports and an
     // ordinary build may not.
     pt::MaterialStore store;
-    const pt::MaterialRef shared_material = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef shared_material = store.add(pt::Lambertian{albedo});
 
     std::optional<TopLevelBvh> tree;
     {

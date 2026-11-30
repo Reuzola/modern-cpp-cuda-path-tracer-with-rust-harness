@@ -8,13 +8,14 @@
 
 namespace pt {
 
+class TextureStore;
 class Sampler;
 
 class Metal {
 public:
     explicit Metal(const Color& albedo, Float fuzz);
 
-    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const;
+    [[nodiscard]] std::optional<ScatterRecord> scatter(const Vec3& incoming, const HitRecord& rec, const TextureStore&, Sampler& sampler) const;
 
     [[nodiscard]] constexpr bool reads_uv() const noexcept { return false; }
 

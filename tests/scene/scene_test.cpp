@@ -15,6 +15,8 @@
 #include "pt/math/vec3.hpp"
 #include "pt/scene/scene.hpp"
 #include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
+#include "pt/textures/texture_store.hpp"
 #include "support/test_support.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
@@ -40,6 +42,7 @@ using pt::Sphere;
 using pt::Vec3;
 using pt::operator""_f;
 using pt_test::make_sampler;
+using pt_test::require_color_near;
 using pt_test::require_near;
 
 const Interval visible{0.001_f, pt::infinity};
@@ -82,7 +85,7 @@ TEST_CASE("a fresh scene is empty in every dimension", "[scene]") {
 TEST_CASE("objects added to a scene reach its world once it is built", "[scene]") {
     Scene scene;
 
-    const SolidColor* grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
+    const pt::TextureRef grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
     const MaterialRef material = scene.create_material<Lambertian>(grey);
     const Sphere* sphere = scene.create_object<Sphere>(Point3(0, 0, 5), 1.0_f, material);
 
@@ -120,22 +123,25 @@ TEST_CASE("the arenas own what the scene creates", "[scene]") {
     REQUIRE(live_objects == 0);
 }
 
-TEST_CASE("created objects keep their addresses as the scene grows", "[scene]") {
+TEST_CASE("a texture ref keeps naming its texture as the scene grows", "[scene]") {
     Scene scene;
 
-    const SolidColor* first = scene.create_texture<SolidColor>(Color(1, 0, 0));
+    const pt::TextureRef first = scene.create_texture<SolidColor>(Color(1, 0, 0));
 
     for (int i = 0; i < 500; ++i) {
         static_cast<void>(scene.create_texture<SolidColor>(Color(0, 1, 0)));
     }
 
-    // The arena reallocates its pointer array many times over; the objects behind
-    // those pointers never move. Materials hold raw texture pointers taken at
-    // load time, so a loader that creates a texture early and a hundred more
-    // afterwards depends on this.
-    const SolidColor* last = scene.create_texture<SolidColor>(Color(0, 0, 1));
+    // The store's arrays reallocate many times over and the textures move with them; a ref is an
+    // index, so it still names the same one. Materials hold refs taken at load time, so a loader
+    // that creates a texture early and a hundred more afterwards depends on this - a pointer into
+    // the array would not survive it.
+    const pt::TextureRef last = scene.create_texture<SolidColor>(Color(0, 0, 1));
     REQUIRE(first != last);
-    require_near(first->value(0, 0, Point3(0, 0, 0)).r(), 1.0_f);
+
+    const pt::TextureStore& textures = scene.materials().textures();
+    require_color_near(textures.value(first, 0, 0, Point3(0, 0, 0)), Color(1, 0, 0));
+    require_color_near(textures.value(last, 0, 0, Point3(0, 0, 0)), Color(0, 0, 1));
 }
 
 TEST_CASE("meshes are owned outside the arena and counted", "[scene]") {
@@ -146,7 +152,7 @@ TEST_CASE("meshes are owned outside the arena and counted", "[scene]") {
 TEST_CASE("importance targets are collected separately from the world", "[scene]") {
     Scene scene;
 
-    const SolidColor* white = scene.create_texture<SolidColor>(Color(1, 1, 1));
+    const pt::TextureRef white = scene.create_texture<SolidColor>(Color(1, 1, 1));
     const MaterialRef material = scene.create_material<Lambertian>(white);
     const Quad* light = scene.create_object<Quad>(Point3(-1, -1, 2), Vec3(2, 0, 0), Vec3(0, 2, 0), material);
 
@@ -166,7 +172,7 @@ TEST_CASE("importance targets are collected separately from the world", "[scene]
 TEST_CASE("media live beside the world, not inside it", "[scene]") {
     Scene scene;
 
-    const SolidColor* smoke = scene.create_texture<SolidColor>(Color(0.2_f, 0.2_f, 0.2_f));
+    const pt::TextureRef smoke = scene.create_texture<SolidColor>(Color(0.2_f, 0.2_f, 0.2_f));
     const MaterialRef phase = scene.create_material<Lambertian>(smoke);
     const Sphere* boundary = scene.create_object<Sphere>(Point3(0, 0, 15), 10.0_f, phase);
 
@@ -190,7 +196,7 @@ TEST_CASE("media live beside the world, not inside it", "[scene]") {
 TEST_CASE("building the world puts every staged object in it", "[scene]") {
     Scene scene;
 
-    const SolidColor* grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
+    const pt::TextureRef grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
     const MaterialRef material = scene.create_material<Lambertian>(grey);
 
     for (int i = 0; i < 16; ++i) {
@@ -218,7 +224,7 @@ TEST_CASE("building the world puts every staged object in it", "[scene]") {
 TEST_CASE("a moved scene still points at its own objects", "[scene]") {
     Scene source;
 
-    const SolidColor* grey = source.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
+    const pt::TextureRef grey = source.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
     const MaterialRef material = source.create_material<Lambertian>(grey);
     source.add_object(source.create_object<Sphere>(Point3(0, 0, 5), 1.0_f, material));
     source.build_bvh();

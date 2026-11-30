@@ -168,7 +168,7 @@ add_library(pathtracer_core STATIC
   src/textures/noise_texture.cpp
   src/textures/perlin.cpp
   src/textures/solid_color.cpp
-  src/textures/texture.cpp
+  src/textures/texture_store.cpp
 
   src/materials/dielectric.cpp
   src/materials/diffuse_light.cpp

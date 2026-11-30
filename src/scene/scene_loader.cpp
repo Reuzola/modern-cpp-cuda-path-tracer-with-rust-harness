@@ -27,7 +27,7 @@
 #include "pt/textures/image_texture.hpp"
 #include "pt/textures/noise_texture.hpp"
 #include "pt/textures/solid_color.hpp"
-#include "pt/textures/texture.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "pt/util/overloaded.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -55,7 +55,7 @@ namespace {
 struct LoadContext {
     Scene& scene;
     std::filesystem::path base_dir;
-    std::map<std::string, const Texture*> textures;
+    std::map<std::string, TextureRef> textures;
     std::map<std::string, MaterialRef> materials;
     std::map<std::string, SceneNode> objects; // Named objects, as nodes any number of parents may hold
 
@@ -127,9 +127,9 @@ template <typename Value>
     return Color(r, g, b);
 }
 
-[[nodiscard]] const Texture* texture_at(const Json& j, LoadContext& ctx, std::string_view key);
+[[nodiscard]] TextureRef texture_at(const Json& j, LoadContext& ctx, std::string_view key);
 
-[[nodiscard]] const Texture* build_texture(const Json& j, LoadContext& ctx) {
+[[nodiscard]] TextureRef build_texture(const Json& j, LoadContext& ctx) {
     const std::string& type = read_string(field(j, "type"));
 
     if (type == "solid_color") {
@@ -141,8 +141,8 @@ template <typename Value>
         const Float scale = read_number(field(j, "scale"));
         if (scale <= 0) throw SceneError(std::format("Field 'scale' must be positive, got {}", scale));
 
-        const Texture* even = texture_at(j, ctx, "even");
-        const Texture* odd = texture_at(j, ctx, "odd");
+        const TextureRef even = texture_at(j, ctx, "even");
+        const TextureRef odd = texture_at(j, ctx, "odd");
         return ctx.scene.create_texture<CheckerTexture>(scale, even, odd);
     }
 
@@ -167,7 +167,7 @@ template <typename Value>
     throw SceneError(std::format("Unknown texture type '{}'", type));
 }
 
-[[nodiscard]] const Texture* texture_at(const Json& j, LoadContext& ctx, std::string_view key) {
+[[nodiscard]] TextureRef texture_at(const Json& j, LoadContext& ctx, std::string_view key) {
     const Json& child = field(j, key);
 
     try {
@@ -178,7 +178,7 @@ template <typename Value>
     }
 }
 
-[[nodiscard]] const Texture* find_texture(const LoadContext& ctx, const Json& j) {
+[[nodiscard]] TextureRef find_texture(const LoadContext& ctx, const Json& j) {
     const std::string& name = read_string(field(j, "texture"));
 
     const auto it = ctx.textures.find(name);

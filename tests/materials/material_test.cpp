@@ -13,8 +13,13 @@
 #include "pt/sampling/cosine_pdf.hpp"
 #include "pt/sampling/pdf_variant.hpp"
 #include "pt/sampling/sphere_pdf.hpp"
+#include "pt/textures/checker_texture.hpp"
+#include "pt/textures/image_texture.hpp"
 #include "pt/textures/solid_color.hpp"
-#include "support/probe_texture.hpp"
+#include "pt/textures/texture_ref.hpp"
+#include "pt/textures/texture_store.hpp"
+#include "support/quadrant_image.hpp"
+#include "support/temp_dir.hpp"
 #include "support/test_support.hpp"
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -25,6 +30,7 @@
 namespace {
 
 using pt::as_pdf;
+using pt::CheckerTexture;
 using pt::Color;
 using pt::CosinePdf;
 using pt::Dielectric;
@@ -33,6 +39,7 @@ using pt::DiffuseLight;
 using pt::dot;
 using pt::Float;
 using pt::HitRecord;
+using pt::ImageTexture;
 using pt::Isotropic;
 using pt::Lambertian;
 using pt::Metal;
@@ -41,15 +48,21 @@ using pt::Sampler;
 using pt::SolidColor;
 using pt::SpecularBounce;
 using pt::SpherePdf;
+using pt::TextureKind;
+using pt::TextureRef;
+using pt::TextureStore;
 using pt::unit_vector;
 using pt::Vec3;
 using pt::operator""_f;
 using pt_test::consumed_draws;
 using pt_test::make_sampler;
-using pt_test::ProbeTexture;
 using pt_test::require_color_near;
 using pt_test::require_near;
 using pt_test::require_vec_near;
+using pt_test::TempDir;
+
+/// What a metal or a glass is handed for textures: they look nothing up.
+const pt::TextureStore no_textures;
 
 /// A surface at the origin whose stored normal already faces the ray, which is
 /// the state every material sees: the primitives resolve orientation first.
@@ -67,13 +80,13 @@ using pt_test::require_vec_near;
 } // namespace
 
 TEST_CASE("lambertian scatters into a cosine lobe about the normal", "[materials][lambertian]") {
-    const SolidColor albedo{Color(0.4_f, 0.6_f, 0.8_f)};
-    const Lambertian material{&albedo};
+    TextureStore textures;
+    const Lambertian material{textures.add(SolidColor{Color(0.4_f, 0.6_f, 0.8_f)})};
 
     const HitRecord rec = surface(Vec3(0, 1, 0));
     Sampler sampler = make_sampler(71);
 
-    const auto scattered = material.scatter(Vec3(0, -1, 0), rec, sampler);
+    const auto scattered = material.scatter(Vec3(0, -1, 0), rec, textures, sampler);
     REQUIRE(scattered.has_value());
 
     require_color_near(scattered->attenuation, Color(0.4_f, 0.6_f, 0.8_f));
@@ -95,14 +108,14 @@ TEST_CASE("lambertian scatters into a cosine lobe about the normal", "[materials
 }
 
 TEST_CASE("lambertian's density matches the lobe it samples from", "[materials][lambertian]") {
-    const SolidColor albedo{Color(0.5_f, 0.5_f, 0.5_f)};
-    const Lambertian material{&albedo};
+    TextureStore textures;
+    const Lambertian material{textures.add(SolidColor{Color(0.5_f, 0.5_f, 0.5_f)})};
 
     const HitRecord rec = surface(Vec3(0, 1, 0));
     const Vec3 incoming{0, -1, 0};
 
     Sampler sampler = make_sampler(72);
-    const auto scattered = material.scatter(incoming, rec, sampler);
+    const auto scattered = material.scatter(incoming, rec, textures, sampler);
     const DiffuseBounce& bounce = std::get<DiffuseBounce>(scattered->bounce);
 
     // The BRDF's density and the PDF the material offers to sample it with are
@@ -125,22 +138,37 @@ TEST_CASE("lambertian's density matches the lobe it samples from", "[materials][
 }
 
 TEST_CASE("lambertian looks its colour up where the ray landed", "[materials][lambertian]") {
-    const ProbeTexture probe{Color(0.1_f, 0.2_f, 0.3_f)};
-    const Lambertian material{&probe};
-
-    HitRecord rec = surface(Vec3(0, 1, 0));
-    rec.p = Point3(4, -5, 6);
+    const TempDir dir("pt_material");
+    TextureStore textures;
+    const TextureRef image = textures.add(ImageTexture{pt_test::write_quadrant_image(dir.path()).string()});
+    const TextureRef black = textures.add(SolidColor{Color(0, 0, 0)});
+    const TextureRef blue = textures.add(SolidColor{Color(0, 0, 1)});
+    const TextureRef by_point = textures.add(CheckerTexture{1.0_f, black, blue});
 
     Sampler sampler = make_sampler(73);
-    const auto scattered = material.scatter(Vec3(0, -1, 0), rec, sampler);
+    const Vec3 incoming{0, -1, 0};
 
-    // All three coordinates are forwarded: uv for image and checker lookups, and
-    // the world position for the solid textures that ignore uv entirely.
-    REQUIRE(probe.calls() == 1);
-    require_near(probe.last_u(), 0.25_f);
-    require_near(probe.last_v(), 0.75_f);
-    require_vec_near(probe.last_p(), Point3(4, -5, 6));
-    require_color_near(scattered->attenuation, Color(0.1_f, 0.2_f, 0.3_f));
+    // uv reaches the texture as the record holds it: (0.25, 0.75) is the image's
+    // top-left red, (0.75, 0.25) its bottom-right white. Swapped coordinates exchange
+    // the two; a lost u turns the second blue, a lost v the first.
+    HitRecord rec = surface(Vec3(0, 1, 0));
+    const auto top_left = Lambertian{image}.scatter(incoming, rec, textures, sampler);
+    REQUIRE(top_left.has_value());
+    require_color_near(top_left->attenuation, Color(1, 0, 0), 1e-2);
+
+    rec.u = 0.75_f;
+    rec.v = 0.25_f;
+    const auto bottom_right = Lambertian{image}.scatter(incoming, rec, textures, sampler);
+    REQUIRE(bottom_right.has_value());
+    require_color_near(bottom_right->attenuation, Color(1, 1, 1), 1e-2);
+
+    // And so does the world position, for the solid textures that ignore uv: (4, -5, 6)
+    // lies in a cell whose indices sum to 5, an odd cell. A point left at the origin
+    // would read the even one, black.
+    rec.p = Point3(4, -5, 6);
+    const auto by_cell = Lambertian{by_point}.scatter(incoming, rec, textures, sampler);
+    REQUIRE(by_cell.has_value());
+    require_color_near(by_cell->attenuation, Color(0, 0, 1));
 }
 
 TEST_CASE("a polished metal reflects exactly", "[materials][metal]") {
@@ -148,7 +176,7 @@ TEST_CASE("a polished metal reflects exactly", "[materials][metal]") {
     const HitRecord rec = surface(Vec3(0, 1, 0));
 
     Sampler sampler = make_sampler(74);
-    const auto scattered = mirror.scatter(Vec3(1, -1, 0), rec, sampler);
+    const auto scattered = mirror.scatter(Vec3(1, -1, 0), rec, no_textures, sampler);
 
     REQUIRE(scattered.has_value());
     require_color_near(scattered->attenuation, Color(0.9_f, 0.9_f, 0.9_f));
@@ -177,7 +205,7 @@ TEST_CASE("fuzz is clamped to a usable range", "[materials][metal]") {
     // entirely and most samples end up rejected below the surface.
     const Metal negative{Color(1, 1, 1), -3.0_f};
     Sampler sampler = make_sampler(76);
-    const auto scattered = negative.scatter(incoming, rec, sampler);
+    const auto scattered = negative.scatter(incoming, rec, no_textures, sampler);
     require_vec_near(unit_vector(std::get<SpecularBounce>(scattered->bounce).direction), unit_vector(Vec3(1, 1, 0)));
 
     // Clamped to zero, so it behaves as a polished mirror in every respect,
@@ -188,7 +216,7 @@ TEST_CASE("fuzz is clamped to a usable range", "[materials][metal]") {
     Sampler rough_sampler = make_sampler(77);
     int accepted = 0;
     for (int i = 0; i < 256; ++i) {
-        if (rough.scatter(incoming, rec, rough_sampler).has_value()) ++accepted;
+        if (rough.scatter(incoming, rec, no_textures, rough_sampler).has_value()) ++accepted;
     }
 
     // A fuzz of five behaves as a fuzz of one: a hemisphere's worth of spread,
@@ -209,7 +237,7 @@ TEST_CASE("a fuzzed reflection below the surface is absorbed", "[materials][meta
     int absorbed = 0;
 
     for (int i = 0; i < 256; ++i) {
-        const auto scattered = rough.scatter(grazing, rec, sampler);
+        const auto scattered = rough.scatter(grazing, rec, no_textures, sampler);
         if (!scattered.has_value()) {
             ++absorbed;
             continue;
@@ -230,7 +258,7 @@ TEST_CASE("glass is colourless and always specular", "[materials][dielectric]") 
     const HitRecord rec = surface(Vec3(0, 0, -1));
 
     Sampler sampler = make_sampler(79);
-    const auto scattered = glass.scatter(Vec3(0, 0, 1), rec, sampler);
+    const auto scattered = glass.scatter(Vec3(0, 0, 1), rec, no_textures, sampler);
 
     REQUIRE(scattered.has_value());
 
@@ -250,7 +278,7 @@ TEST_CASE("total internal reflection needs no random number", "[materials][diele
     const Vec3 incoming{diagonal, 0, diagonal};
 
     Sampler sampler = make_sampler(80);
-    const auto scattered = glass.scatter(incoming, rec, sampler);
+    const auto scattered = glass.scatter(incoming, rec, no_textures, sampler);
 
     const Vec3& out = std::get<SpecularBounce>(scattered->bounce).direction;
     require_vec_near(out, Vec3(diagonal, 0, -diagonal), 1e-3);
@@ -272,7 +300,7 @@ TEST_CASE("four percent reflects at normal incidence", "[materials][dielectric]"
     int reflected = 0;
 
     for (int i = 0; i < samples; ++i) {
-        const auto scattered = glass.scatter(incoming, rec, sampler);
+        const auto scattered = glass.scatter(incoming, rec, no_textures, sampler);
         const Vec3& out = std::get<SpecularBounce>(scattered->bounce).direction;
 
         // Straight through, or straight back.
@@ -304,7 +332,7 @@ TEST_CASE("refraction bends by Snell's law", "[materials][dielectric]") {
     int refracted = 0;
 
     for (int i = 0; i < 64; ++i) {
-        const auto scattered = glass.scatter(incoming, rec, sampler);
+        const auto scattered = glass.scatter(incoming, rec, no_textures, sampler);
         const Vec3& out = std::get<SpecularBounce>(scattered->bounce).direction;
 
         // Every outgoing direction is a unit vector, whichever branch produced it.
@@ -322,8 +350,9 @@ TEST_CASE("refraction bends by Snell's law", "[materials][dielectric]") {
 }
 
 TEST_CASE("a light emits from its front and scatters nothing", "[materials][diffuse_light]") {
-    const ProbeTexture probe{Color(4, 3, 2)};
-    const DiffuseLight light{&probe};
+    const TempDir dir("pt_material");
+    TextureStore textures;
+    const DiffuseLight light{textures.add(SolidColor{Color(4, 3, 2)})};
 
     const Vec3 incoming{0, -1, 0};
     Sampler sampler = make_sampler(83);
@@ -331,31 +360,34 @@ TEST_CASE("a light emits from its front and scatters nothing", "[materials][diff
     // A light absorbs every path that reaches it: the path ends there and its
     // contribution is the emitted term. Returning a bounce instead would let a
     // path continue through the lamp.
-    REQUIRE_FALSE(light.scatter(incoming, surface(Vec3(0, 1, 0)), sampler).has_value());
+    REQUIRE_FALSE(light.scatter(incoming, surface(Vec3(0, 1, 0)), textures, sampler).has_value());
     REQUIRE(consumed_draws(sampler, 83, 0));
 
     // Emission is above one on purpose - that is what makes it a light rather
     // than a bright surface, and why the film needs tone mapping at all.
     const HitRecord front = surface(Vec3(0, 1, 0));
-    require_color_near(light.emitted(incoming, front), Color(4, 3, 2));
-    require_near(probe.last_u(), 0.25_f);
-    require_near(probe.last_v(), 0.75_f);
+    require_color_near(light.emitted(incoming, front, textures), Color(4, 3, 2));
 
     // The back is dark, so a ceiling lamp does not light the space above it and
     // an emissive quad works as a one-sided panel.
     const HitRecord back = surface(Vec3(0, -1, 0), false);
-    require_color_near(light.emitted(incoming, back), Color(0, 0, 0));
+    require_color_near(light.emitted(incoming, back, textures), Color(0, 0, 0));
+
+    // An emitter looks its colour up where it was met, as a surface does: the
+    // record's (0.25, 0.75) is the image's top-left red.
+    const DiffuseLight screen{textures.add(ImageTexture{pt_test::write_quadrant_image(dir.path()).string()})};
+    require_color_near(screen.emitted(incoming, front, textures), Color(1, 0, 0), 1e-2);
 }
 
 TEST_CASE("an isotropic medium scatters over the whole sphere", "[materials][isotropic]") {
-    const ProbeTexture probe{Color(0.7_f, 0.7_f, 0.7_f)};
-    const Isotropic phase{&probe};
+    TextureStore textures;
+    const Isotropic phase{textures.add(SolidColor{Color(0.7_f, 0.7_f, 0.7_f)})};
 
     const HitRecord rec = surface(Vec3(1, 0, 0));
     const Vec3 incoming{0, 0, 1};
 
     Sampler sampler = make_sampler(84);
-    const auto scattered = phase.scatter(incoming, rec, sampler);
+    const auto scattered = phase.scatter(incoming, rec, textures, sampler);
 
     REQUIRE(scattered.has_value());
     require_color_near(scattered->attenuation, Color(0.7_f, 0.7_f, 0.7_f));
@@ -386,7 +418,7 @@ TEST_CASE("a shading normal facing away still scatters a finite direction", "[ma
     rec.front_face = true;
 
     Sampler sampler = make_sampler(601);
-    const auto scattered = glass.scatter(Vec3(0, 0, 1), rec, sampler);
+    const auto scattered = glass.scatter(Vec3(0, 0, 1), rec, no_textures, sampler);
 
     REQUIRE(scattered.has_value());
     const Vec3& out = std::get<SpecularBounce>(scattered->bounce).direction;
@@ -398,15 +430,16 @@ TEST_CASE("a shading normal facing away still scatters a finite direction", "[ma
 TEST_CASE("a material reads uv only through a texture that does", "[materials]") {
     // A sphere's coordinates are computed only for a material that answers yes, so a wrong no would show up as a
     // texture sampled at one corner of its image. A wrong yes only costs time, which is why an unsure answer is yes.
-    const SolidColor solid{Color(0.5_f, 0.5_f, 0.5_f)};
-    const ProbeTexture probe{Color(0.5_f, 0.5_f, 0.5_f)};
+    // Only the refs' bits are read here; nothing is looked up through them.
+    const TextureRef solid(TextureKind::solid_color, 0, false);
+    const TextureRef image(TextureKind::image, 0, true);
 
-    REQUIRE_FALSE(Lambertian{&solid}.reads_uv());
-    REQUIRE(Lambertian{&probe}.reads_uv());
-    REQUIRE_FALSE(DiffuseLight{&solid}.reads_uv());
-    REQUIRE(DiffuseLight{&probe}.reads_uv());
-    REQUIRE_FALSE(Isotropic{&solid}.reads_uv());
-    REQUIRE(Isotropic{&probe}.reads_uv());
+    REQUIRE_FALSE(Lambertian{solid}.reads_uv());
+    REQUIRE(Lambertian{image}.reads_uv());
+    REQUIRE_FALSE(DiffuseLight{solid}.reads_uv());
+    REQUIRE(DiffuseLight{image}.reads_uv());
+    REQUIRE_FALSE(Isotropic{solid}.reads_uv());
+    REQUIRE(Isotropic{image}.reads_uv());
 
     // Neither looks anything up.
     REQUIRE_FALSE(Metal{Color(1, 1, 1), 0.0_f}.reads_uv());

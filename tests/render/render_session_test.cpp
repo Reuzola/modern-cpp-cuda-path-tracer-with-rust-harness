@@ -53,8 +53,8 @@ constexpr int height = 32;
         .focus_dist = 3.0_f,
     };
 
-    const auto* grey = scene.create_texture<pt::SolidColor>(0.7_f, 0.7_f, 0.7_f);
-    const auto* glow = scene.create_texture<pt::SolidColor>(4.0_f, 4.0_f, 4.0_f);
+    const auto grey = scene.create_texture<pt::SolidColor>(0.7_f, 0.7_f, 0.7_f);
+    const auto glow = scene.create_texture<pt::SolidColor>(4.0_f, 4.0_f, 4.0_f);
     const pt::MaterialRef diffuse = scene.create_material<pt::Lambertian>(grey);
     const pt::MaterialRef light = scene.create_material<pt::DiffuseLight>(glow);
 

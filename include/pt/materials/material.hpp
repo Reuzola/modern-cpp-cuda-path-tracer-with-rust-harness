@@ -9,6 +9,7 @@
 
 namespace pt {
 
+class TextureStore;
 class Sampler;
 struct HitRecord;
 
@@ -31,11 +32,11 @@ struct ScatterRecord {
 // of the ray that arrived, pointing at the point and of any length. Rays - where a bounce starts, when
 // it happens - belong to the integrator. Plain data, so an array of one kind is a device buffer as it is.
 // Emission and a density are optional: a kind that has neither does not declare them, and the store
-// answers black and zero for it.
+// answers black and zero for it. Textures are looked up through the store the material is handed.
 template <typename M>
 concept Material = std::is_trivially_copyable_v<M> &&
-                   requires(const M& material, const Vec3& incoming, const HitRecord& rec, Sampler& sampler) {
-                       { material.scatter(incoming, rec, sampler) } -> std::same_as<std::optional<ScatterRecord>>;
+                   requires(const M& material, const Vec3& incoming, const HitRecord& rec, const TextureStore& textures, Sampler& sampler) {
+                       { material.scatter(incoming, rec, textures, sampler) } -> std::same_as<std::optional<ScatterRecord>>;
                        { material.reads_uv() } noexcept -> std::same_as<bool>;
                    };
 

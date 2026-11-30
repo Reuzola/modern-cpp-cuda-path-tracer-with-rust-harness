@@ -7,14 +7,12 @@
 #include "pt/materials/lambertian.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/solid_color.hpp"
-#include "support/probe_texture.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "support/test_support.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
@@ -41,7 +39,8 @@ const Interval visible{0.0_f, pt::infinity};
 
 // The albedo every material below shares. The mesh cases add two that differ only by index: a record's material
 // then names the mesh it was read from.
-const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+// A ref no lookup follows: geometry never shades, and reads only the uv bit.
+const pt::TextureRef albedo{pt::TextureKind::solid_color, 0, false};
 
 // One triangle per centre, all in the plane z = 5 and three units apart along x, so a ray straight up +z
 // through a centre meets that triangle and no other. Every vertex carries the same uv, which makes the
@@ -96,8 +95,8 @@ void require_hit_reads(const PrimitiveStore& store, const pt::BvhNode& leaf, Flo
 
 TEST_CASE("each triangle reads its attributes from the mesh it came from", "[geometry][primitive_store]") {
     pt::MaterialStore materials;
-    const pt::MaterialRef material_a = materials.add(pt::Lambertian{&albedo});
-    const pt::MaterialRef material_b = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material_a = materials.add(pt::Lambertian{albedo});
+    const pt::MaterialRef material_b = materials.add(pt::Lambertian{albedo});
     const Mesh mesh_a(triangles_at({0.0_f, 6.0_f}, 0.25_f), material_a);
     const Mesh mesh_b(triangles_at({3.0_f}, 0.75_f), material_b);
 
@@ -119,8 +118,8 @@ TEST_CASE("each triangle reads its attributes from the mesh it came from", "[geo
 
 TEST_CASE("a mesh registered after the first triangles leaves those on their own mesh", "[geometry][primitive_store]") {
     pt::MaterialStore materials;
-    const pt::MaterialRef material_a = materials.add(pt::Lambertian{&albedo});
-    const pt::MaterialRef material_b = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material_a = materials.add(pt::Lambertian{albedo});
+    const pt::MaterialRef material_b = materials.add(pt::Lambertian{albedo});
     const Mesh mesh_a(triangles_at({0.0_f}, 0.25_f), material_a);
     const Mesh mesh_b(triangles_at({3.0_f}, 0.75_f), material_b);
 
@@ -143,8 +142,8 @@ TEST_CASE("a report replaces the whole record, its kind included", "[geometry][p
     // order a traversal can meet them. The second report has to replace the first entirely - a kind left over
     // from the sphere would send the fill to the sphere's arrays with the triangle's slot and parameters.
     pt::MaterialStore materials;
-    const pt::MaterialRef material_a = materials.add(pt::Lambertian{&albedo});
-    const pt::MaterialRef material_b = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef material_a = materials.add(pt::Lambertian{albedo});
+    const pt::MaterialRef material_b = materials.add(pt::Lambertian{albedo});
     const pt::Sphere ball{Point3(0, 0, 10), 1.0_f, material_b};
     const Mesh mesh(triangles_at({0.0_f}, 0.25_f), material_a);
 
@@ -186,10 +185,10 @@ TEST_CASE("a report replaces the whole record, its kind included", "[geometry][p
 
 TEST_CASE("a sphere's coordinates are filled only for a material that reads them", "[geometry][primitive_store]") {
     // Three copies of one sphere, met at (0, 0, 9) where the outward normal is -z: u = 0.75, v = 0.5 on its map.
-    const pt_test::ProbeTexture probe{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    const pt::TextureRef probe{pt::TextureKind::image, 0, true};
     pt::MaterialStore materials;
-    const pt::MaterialRef textured = materials.add(pt::Lambertian{&probe});
-    const pt::MaterialRef solid = materials.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef textured = materials.add(pt::Lambertian{probe});
+    const pt::MaterialRef solid = materials.add(pt::Lambertian{albedo});
     const pt::Sphere mapped{Point3(0, 0, 10), 1.0_f, textured};
     const pt::Sphere plain{Point3(0, 0, 10), 1.0_f, solid};
     const pt::Sphere bare{Point3(0, 0, 10), 1.0_f, pt::MaterialRef{}};

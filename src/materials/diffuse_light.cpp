@@ -5,18 +5,18 @@
 #include "pt/math/sampler.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/texture.hpp"
+#include "pt/textures/texture_store.hpp"
 #include <optional>
 
 namespace pt {
 
-std::optional<ScatterRecord> DiffuseLight::scatter(const Vec3&, const HitRecord&, Sampler&) const {
+std::optional<ScatterRecord> DiffuseLight::scatter(const Vec3&, const HitRecord&, const TextureStore&, Sampler&) const {
     return std::nullopt;
 }
 
-Color DiffuseLight::emitted(const Vec3&, const HitRecord& rec) const {
+Color DiffuseLight::emitted(const Vec3&, const HitRecord& rec, const TextureStore& textures) const {
     if (!rec.front_face) return Color(0.0_f, 0.0_f, 0.0_f);
-    return tex_->value(rec.u, rec.v, rec.p);
+    return textures.value(emission_, rec.u, rec.v, rec.p);
 }
 
 } // namespace pt

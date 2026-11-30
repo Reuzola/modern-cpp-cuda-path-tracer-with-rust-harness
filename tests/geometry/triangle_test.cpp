@@ -4,13 +4,12 @@
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/test_support.hpp"
 #include <catch2/catch_test_macros.hpp>
@@ -237,9 +236,10 @@ TEST_CASE("the bounding box encloses every vertex", "[geometry][triangle]") {
 }
 
 TEST_CASE("the hit record carries the triangle's material", "[geometry][triangle]") {
-    const pt::SolidColor albedo{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    // A ref no lookup follows: geometry never shades, and reads only the uv bit.
+    const pt::TextureRef albedo{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore store;
-    const pt::MaterialRef mat = store.add(pt::Lambertian{&albedo});
+    const pt::MaterialRef mat = store.add(pt::Lambertian{albedo});
     const Triangle tri(v0, v1, v2, mat);
     HitRecord rec;
 

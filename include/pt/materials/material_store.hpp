@@ -10,6 +10,7 @@
 #include "pt/math/color.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
+#include "pt/textures/texture_store.hpp"
 #include "pt/util/unreachable.hpp"
 #include <cassert>
 #include <functional>
@@ -45,7 +46,12 @@ public:
 
     [[nodiscard]] Float scattering_pdf(MaterialRef ref, const Vec3& incoming, const HitRecord& rec, const Vec3& scattered) const;
 
+    // The textures the materials look up; owned here because no material is evaluated without them.
+    [[nodiscard]] TextureStore& textures() noexcept { return textures_; }
+    [[nodiscard]] const TextureStore& textures() const noexcept { return textures_; }
+
 private:
+    TextureStore textures_;
     std::vector<Lambertian> lambertians_;
     std::vector<Metal> metals_;
     std::vector<Dielectric> dielectrics_;
@@ -78,8 +84,8 @@ decltype(auto) MaterialStore::visit(MaterialRef ref, F&& f) const {
 
 inline Color MaterialStore::emitted(MaterialRef ref, const Vec3& incoming, const HitRecord& rec) const {
     return visit(ref, [&](const auto& material) -> Color {
-        if constexpr (requires { material.emitted(incoming, rec); })
-            return material.emitted(incoming, rec);
+        if constexpr (requires { material.emitted(incoming, rec, textures_); })
+            return material.emitted(incoming, rec, textures_);
         else
             return Color(0.0_f, 0.0_f, 0.0_f);
     });
@@ -87,7 +93,7 @@ inline Color MaterialStore::emitted(MaterialRef ref, const Vec3& incoming, const
 
 inline std::optional<ScatterRecord> MaterialStore::scatter(MaterialRef ref, const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const {
     return visit(ref, [&](const auto& material) -> std::optional<ScatterRecord> {
-        return material.scatter(incoming, rec, sampler);
+        return material.scatter(incoming, rec, textures_, sampler);
     });
 }
 

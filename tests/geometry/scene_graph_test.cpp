@@ -13,7 +13,6 @@
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -21,7 +20,7 @@
 #include "pt/math/scalar.hpp"
 #include "pt/math/transform.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
 #include "pt/util/overloaded.hpp"
 #include "support/placed_reference.hpp"
@@ -109,9 +108,10 @@ public:
     [[nodiscard]] const std::vector<const Hittable*>& triangles_of(const Mesh* mesh) const { return triangles_.at(mesh); }
 
 private:
-    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{&albedo_}); }
+    [[nodiscard]] pt::MaterialRef new_material() { return materials_.add(pt::Lambertian{albedo_}); }
 
-    const pt::SolidColor albedo_{pt::Color(0.5_f, 0.5_f, 0.5_f)};
+    // A ref no lookup follows: geometry never shades, and reads only the uv bit.
+    const pt::TextureRef albedo_{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore materials_;
     pt::Arena<Hittable> objects_;
     std::vector<std::unique_ptr<Mesh>> meshes_;

@@ -5,13 +5,14 @@
 #include "pt/math/sampler.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
+#include "pt/textures/texture_store.hpp"
 #include <algorithm>
 #include <cmath>
 #include <optional>
 
 namespace pt {
 
-std::optional<ScatterRecord> Dielectric::scatter(const Vec3& incoming, const HitRecord& rec, Sampler& sampler) const {
+std::optional<ScatterRecord> Dielectric::scatter(const Vec3& incoming, const HitRecord& rec, const TextureStore&, Sampler& sampler) const {
     const Float ri = rec.front_face ? (1.0_f / refraction_index_) : refraction_index_; // ri means refraction index ratio
     const Vec3 unit_direction = unit_vector(incoming);
 

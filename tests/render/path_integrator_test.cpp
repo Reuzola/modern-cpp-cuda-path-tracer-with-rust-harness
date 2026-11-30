@@ -17,6 +17,7 @@
 #include "pt/render/path_integrator.hpp"
 #include "pt/sampling/importance_targets.hpp"
 #include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "pt/util/stats.hpp"
 #include "support/test_support.hpp"
 #include "support/top_level_support.hpp"
@@ -48,6 +49,7 @@ using pt::Ray;
 using pt::Sampler;
 using pt::SolidColor;
 using pt::Sphere;
+using pt::TextureRef;
 using pt::TopLevelBvh;
 using pt::Vec3;
 using pt::operator""_f;
@@ -115,9 +117,9 @@ TEST_CASE("an exhausted path is black, not background", "[render][integrator]") 
 }
 
 TEST_CASE("a light ends the path with its emission", "[render][integrator]") {
-    const SolidColor bright{Color(4, 3, 2)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&bright});
+    const TextureRef bright = materials.textures().add(SolidColor{Color(4, 3, 2)});
+    const MaterialRef lamp = materials.add(DiffuseLight{bright});
     const Quad light = facing_camera(2.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&light});
@@ -133,9 +135,9 @@ TEST_CASE("a light ends the path with its emission", "[render][integrator]") {
 }
 
 TEST_CASE("the back of a light is not a light", "[render][integrator]") {
-    const SolidColor bright{Color(4, 3, 2)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&bright});
+    const TextureRef bright = materials.textures().add(SolidColor{Color(4, 3, 2)});
+    const MaterialRef lamp = materials.add(DiffuseLight{bright});
     const Quad turned_away = facing_away(2.0_f, lamp);
 
     const TopLevelBvh world = top_level_of({&turned_away});
@@ -151,9 +153,9 @@ TEST_CASE("the back of a light is not a light", "[render][integrator]") {
 }
 
 TEST_CASE("a specular bounce carries its attenuation forward", "[render][integrator]") {
-    const SolidColor white{Color(1, 1, 1)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const TextureRef white = materials.textures().add(SolidColor{Color(1, 1, 1)});
+    const MaterialRef lamp = materials.add(DiffuseLight{white});
     const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
 
     const Quad reflector = facing_camera(2.0_f, mirror);
@@ -180,9 +182,9 @@ TEST_CASE("a specular bounce carries its attenuation forward", "[render][integra
 }
 
 TEST_CASE("a specular bounce keeps the path's place in the shutter", "[render][integrator]") {
-    const SolidColor white{Color(1, 1, 1)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const TextureRef white = materials.textures().add(SolidColor{Color(1, 1, 1)});
+    const MaterialRef lamp = materials.add(DiffuseLight{white});
     const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
 
     // A light that crosses the axis behind the camera: its centre is on it at t = 0.375 exactly
@@ -205,9 +207,9 @@ TEST_CASE("a specular bounce keeps the path's place in the shutter", "[render][i
 }
 
 TEST_CASE("a refracted bounce leaves from the far side of the surface", "[render][integrator]") {
-    const SolidColor white{Color(1, 1, 1)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const TextureRef white = materials.textures().add(SolidColor{Color(1, 1, 1)});
+    const MaterialRef lamp = materials.add(DiffuseLight{white});
     const MaterialRef glass = materials.add(Dielectric{1.5_f});
 
     // A single pane met head on, and a light behind it. Straight through, a refracted ray keeps its
@@ -234,9 +236,9 @@ TEST_CASE("a refracted bounce leaves from the far side of the surface", "[render
 }
 
 TEST_CASE("the depth budget can be changed between passes", "[render][integrator]") {
-    const SolidColor white{Color(1, 1, 1)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&white});
+    const TextureRef white = materials.textures().add(SolidColor{Color(1, 1, 1)});
+    const MaterialRef lamp = materials.add(DiffuseLight{white});
     const MaterialRef mirror = materials.add(Metal{Color(0.5_f, 0.5_f, 0.5_f), 0.0_f});
 
     const Quad reflector = facing_camera(2.0_f, mirror);
@@ -260,11 +262,11 @@ TEST_CASE("the depth budget can be changed between passes", "[render][integrator
 
 TEST_CASE("each vertex weighs what it emits by the bounces before it", "[render][integrator]") {
     // Short binary fractions throughout: every product below is exact in float.
-    const SolidColor glow{Color(1.0_f, 2.0_f, 0.5_f)};
     MaterialStore materials;
+    const TextureRef glow = materials.textures().add(SolidColor{Color(1.0_f, 2.0_f, 0.5_f)});
     const MaterialRef first_mirror = materials.add(Metal{Color(0.5_f, 0.25_f, 0.75_f), 0.0_f});
     const MaterialRef second_mirror = materials.add(Metal{Color(0.75_f, 0.5_f, 0.25_f), 0.0_f});
-    const MaterialRef lamp = materials.add(DiffuseLight{&glow});
+    const MaterialRef lamp = materials.add(DiffuseLight{glow});
 
     // A periscope: the first mirror, tilted about y, turns the camera ray from +z to +x, the
     // second turns it back to +z, and the light faces it there. Both mirrors span y in [-1, 1]
@@ -362,9 +364,9 @@ TEST_CASE("a path whose throughput reaches zero stops there", "[render][integrat
 }
 
 TEST_CASE("the diffuse estimator weighs a lambertian bounce by one", "[render][integrator]") {
-    const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
     MaterialStore materials;
-    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const TextureRef albedo = materials.textures().add(SolidColor{Color(0.6_f, 0.6_f, 0.6_f)});
+    const MaterialRef matte = materials.add(Lambertian{albedo});
     const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
@@ -385,9 +387,9 @@ TEST_CASE("the diffuse estimator weighs a lambertian bounce by one", "[render][i
 }
 
 TEST_CASE("importance sampling changes the samples, not the answer", "[render][integrator]") {
-    const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
     MaterialStore materials;
-    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const TextureRef albedo = materials.textures().add(SolidColor{Color(0.6_f, 0.6_f, 0.6_f)});
+    const MaterialRef matte = materials.add(Lambertian{albedo});
     const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
@@ -425,11 +427,11 @@ TEST_CASE("importance sampling changes the samples, not the answer", "[render][i
 }
 
 TEST_CASE("a medium in front of a surface hides it", "[render][integrator]") {
-    const SolidColor white{Color(1, 1, 1)};
-    const SolidColor black{Color(0, 0, 0)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&white});
-    const MaterialRef soot = materials.add(Isotropic{&black});
+    const TextureRef white = materials.textures().add(SolidColor{Color(1, 1, 1)});
+    const TextureRef black = materials.textures().add(SolidColor{Color(0, 0, 0)});
+    const MaterialRef lamp = materials.add(DiffuseLight{white});
+    const MaterialRef soot = materials.add(Isotropic{black});
 
     const Quad light = facing_camera(5.0_f, lamp);
     const TopLevelBvh world = top_level_of({&light});
@@ -452,11 +454,11 @@ TEST_CASE("a medium in front of a surface hides it", "[render][integrator]") {
 }
 
 TEST_CASE("a medium behind a surface is not sampled", "[render][integrator]") {
-    const SolidColor white{Color(1, 1, 1)};
-    const SolidColor black{Color(0, 0, 0)};
     MaterialStore materials;
-    const MaterialRef lamp = materials.add(DiffuseLight{&white});
-    const MaterialRef soot = materials.add(Isotropic{&black});
+    const TextureRef white = materials.textures().add(SolidColor{Color(1, 1, 1)});
+    const TextureRef black = materials.textures().add(SolidColor{Color(0, 0, 0)});
+    const MaterialRef lamp = materials.add(DiffuseLight{white});
+    const MaterialRef soot = materials.add(Isotropic{black});
 
     const Quad light = facing_camera(5.0_f, lamp);
     const TopLevelBvh world = top_level_of({&light});
@@ -478,9 +480,9 @@ TEST_CASE("a medium behind a surface is not sampled", "[render][integrator]") {
 }
 
 TEST_CASE("the same ray and seed give the same radiance", "[render][integrator]") {
-    const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
     MaterialStore materials;
-    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const TextureRef albedo = materials.textures().add(SolidColor{Color(0.6_f, 0.6_f, 0.6_f)});
+    const MaterialRef matte = materials.add(Lambertian{albedo});
     const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
@@ -503,9 +505,9 @@ TEST_CASE("the same ray and seed give the same radiance", "[render][integrator]"
 }
 
 TEST_CASE("a bounce at scene scale does not shadow itself", "[render][integrator]") {
-    const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
     MaterialStore materials;
-    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const TextureRef albedo = materials.textures().add(SolidColor{Color(0.6_f, 0.6_f, 0.6_f)});
+    const MaterialRef matte = materials.add(Lambertian{albedo});
 
     // The lambertian estimator above, moved out to where a float coordinate is
     // coarse. The answer is still exactly the albedo: the quad is finite, so a
@@ -537,9 +539,9 @@ TEST_CASE("a bounce at scene scale does not shadow itself", "[render][integrator
 }
 
 TEST_CASE("a light sample with no density costs its weight, not the pixel", "[render][integrator]") {
-    const SolidColor albedo{Color(0.6_f, 0.6_f, 0.6_f)};
     MaterialStore materials;
-    const MaterialRef matte = materials.add(Lambertian{&albedo});
+    const TextureRef albedo = materials.textures().add(SolidColor{Color(0.6_f, 0.6_f, 0.6_f)});
+    const MaterialRef matte = materials.add(Lambertian{albedo});
     const Quad surface = facing_camera(2.0_f, matte);
 
     const TopLevelBvh world = top_level_of({&surface});
@@ -591,11 +593,11 @@ namespace {
     const Float radius = distance / distance_over_radius;
     const Float emitted = 0.5_f * distance_over_radius * distance_over_radius / (ground_albedo * cos_theta);
 
-    const SolidColor ground_colour{Color(ground_albedo, ground_albedo, ground_albedo)};
-    const SolidColor light_colour{Color(emitted, emitted, emitted)};
     MaterialStore materials;
-    const MaterialRef ground_material = materials.add(Lambertian{&ground_colour});
-    const MaterialRef lamp = materials.add(DiffuseLight{&light_colour});
+    const TextureRef ground_colour = materials.textures().add(SolidColor{Color(ground_albedo, ground_albedo, ground_albedo)});
+    const TextureRef light_colour = materials.textures().add(SolidColor{Color(emitted, emitted, emitted)});
+    const MaterialRef ground_material = materials.add(Lambertian{ground_colour});
+    const MaterialRef lamp = materials.add(DiffuseLight{light_colour});
 
     // The ground sphere of the classic scenes: its top sits at the origin, where the
     // spawn margin is about five ten-thousandths of a unit - a sizeable fraction of

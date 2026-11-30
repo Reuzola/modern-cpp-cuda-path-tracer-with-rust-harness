@@ -6,14 +6,13 @@
 #include "pt/materials/isotropic.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
-#include "pt/math/color.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/sampler.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
-#include "pt/textures/solid_color.hpp"
+#include "pt/textures/texture_ref.hpp"
 #include "support/test_support.hpp"
 #include "support/top_level_support.hpp"
 #include <catch2/catch_test_macros.hpp>
@@ -22,7 +21,6 @@
 
 namespace {
 
-using pt::Color;
 using pt::ConstantMedium;
 using pt::Float;
 using pt::HitRecord;
@@ -113,9 +111,10 @@ TEST_CASE("the free path is a distance, not a ray parameter", "[geometry][medium
 }
 
 TEST_CASE("the record describes a scattering event, not a surface", "[geometry][medium]") {
-    const pt::SolidColor grey{Color(0.5_f, 0.5_f, 0.5_f)};
+    // A ref no lookup follows: geometry never shades, and reads only the uv bit.
+    const pt::TextureRef grey{pt::TextureKind::solid_color, 0, false};
     pt::MaterialStore store;
-    const pt::MaterialRef phase = store.add(pt::Isotropic{&grey});
+    const pt::MaterialRef phase = store.add(pt::Isotropic{grey});
     const ConstantMedium medium{top_level_of({&cloud}), 0.5_f, phase};
 
     Sampler sampler = make_sampler(33);
