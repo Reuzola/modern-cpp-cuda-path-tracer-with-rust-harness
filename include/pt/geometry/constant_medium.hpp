@@ -1,6 +1,7 @@
 #pragma once
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material_ref.hpp"
+#include "pt/math/interval.hpp"
 #include "pt/math/scalar.hpp"
 #include <optional>
 
@@ -8,12 +9,12 @@ namespace pt {
 
 class Ray;
 class Sampler;
-class Interval;
 struct HitRecord;
 
 class ConstantMedium final {
 public:
     // The boundary is a tree of its own, never part of the world: a volume is not a surface.
+    // It must enclose a closed convex volume: a ray is inside between its nearest crossings behind and ahead.
     ConstantMedium(TopLevelBvh boundary, Float density, MaterialRef phase_function);
 
     // The distance along r to a scattering event inside ray_t, or nothing when the ray misses the volume or crosses
@@ -28,6 +29,11 @@ private:
     TopLevelBvh boundary_;
     Float neg_inv_density_{};
     MaterialRef phase_function_{};
+
+    // The part of r's forward half that lies in the volume: from the origin when r starts inside, from where it
+    // enters otherwise; nothing when the volume is not ahead of it. Never queries behind the origin: whether a
+    // crossing lies there is asked of the reversed ray, which the primitive tests answer as an exact mirror.
+    [[nodiscard]] std::optional<Interval> inside(const Ray& r) const noexcept;
 };
 
 } // namespace pt

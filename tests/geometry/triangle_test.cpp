@@ -174,17 +174,21 @@ TEST_CASE("hits outside the ray interval are rejected", "[geometry][triangle]") 
     }
 }
 
-TEST_CASE("an interval that reaches behind the origin finds the triangle there", "[geometry][triangle]") {
-    // A medium's boundary search asks with Interval::universe: a hit behind the origin is
-    // where a ray that starts inside the volume entered it. The interval decides the sign;
-    // the conservative distance test may only reject hits within their own rounding of zero.
-    const Triangle tri = reference_triangle();
-    const Ray away(Point3(0.25_f, 0.25_f, 1.0_f), Vec3(0.0_f, 0.0_f, 1.0_f));
+TEST_CASE("a reversed ray meets the triangle at exactly the negated distance", "[geometry][triangle]") {
+    // A medium's boundary search asks whether a ray has a crossing behind its origin by sending the
+    // reversed ray forward. That stands in for the line behind the origin only if the test is a mirror
+    // image under a flipped direction: same verdict, distance negated, bit for bit. The coordinates are
+    // inexact on purpose, so the arithmetic rounds and an agreement within tolerance would not pass.
+    const Ray away(Point3(0.3_f, 0.2_f, 0.7_f), Vec3(0.1_f, -0.2_f, 1.3_f));
+    const Ray reversed(away.origin(), -away.direction(), away.time());
 
-    HitRecord rec;
-    REQUIRE(tri.hit(away, Interval::universe, rec));
-    REQUIRE_THAT(widen(rec.t), WithinAbs(-1.0, tolerance));
-    require_vec_near(rec.p, Point3(0.25_f, 0.25_f, 0.0_f));
+    TriangleHit behind{};
+    REQUIRE(intersect_triangle(away, Interval::universe, v0, v1, v2, behind));
+    REQUIRE(behind.t < 0.0_f);
+
+    TriangleHit mirrored{};
+    REQUIRE(intersect_triangle(reversed, visible, v0, v1, v2, mirrored));
+    REQUIRE(pt_test::same_bits(mirrored.t, -behind.t));
 }
 
 TEST_CASE("a triangle is hit from both sides and flips only the shading normal", "[geometry][triangle]") {

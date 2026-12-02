@@ -258,6 +258,12 @@ only appear as a top-level entry and cannot itself be named or referenced,
 because media are sampled by the integrator along the ray rather than
 intersected as part of the object graph.
 
+The boundary must enclose a closed, convex volume: a sphere, a box, or a closed
+convex mesh, each under any transform. A ray counts as inside where it has a
+boundary crossing both behind and ahead of it; otherwise the medium spans its
+first two crossings ahead. An open surface holds no medium, and a concave
+boundary is filled only where that rule happens to agree with its shape.
+
 ### Inline objects and references
 
 Wherever a child object is expected — `group.children`, `transform.object`,

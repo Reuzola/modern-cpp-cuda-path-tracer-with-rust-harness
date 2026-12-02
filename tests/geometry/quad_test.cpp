@@ -252,14 +252,18 @@ TEST_CASE("a quad's distance test is relative, so it needs no spawn margin", "[g
     require_near(rec.t, 1.0e-4_f, 1.0e-8);
 }
 
-TEST_CASE("an interval that reaches behind the origin finds the quad there", "[geometry][quad]") {
-    // A medium bounded by a box asks with Interval::universe, and needs the entry behind a ray that
-    // starts inside. The interval decides the sign; the distance test refuses only an origin on the
-    // plane itself.
-    const Ray away(Point3(0, 0, 3), Vec3(0, 0, 1));
+TEST_CASE("a reversed ray meets the quad at exactly the negated distance", "[geometry][quad]") {
+    // The mirror property a medium's boundary search relies on, as for the triangle: the reversed ray
+    // finds the crossing behind the origin at the negated distance, bit for bit. Inexact on purpose.
+    const Ray away(Point3(0.3_f, -0.2_f, 3.1_f), Vec3(0.2_f, 0.1_f, 0.7_f));
+    const Ray reversed(away.origin(), -away.direction(), away.time());
 
-    HitRecord rec;
-    REQUIRE_FALSE(square.hit(away, visible, rec));
-    REQUIRE(square.hit(away, Interval::universe, rec));
-    require_near(rec.t, -1.0_f);
+    pt::QuadHit behind{};
+    REQUIRE_FALSE(intersect_quad(away, visible, square.shape(), behind));
+    REQUIRE(intersect_quad(away, Interval::universe, square.shape(), behind));
+    REQUIRE(behind.t < 0.0_f);
+
+    pt::QuadHit mirrored{};
+    REQUIRE(intersect_quad(reversed, visible, square.shape(), mirrored));
+    REQUIRE(pt_test::same_bits(mirrored.t, -behind.t));
 }

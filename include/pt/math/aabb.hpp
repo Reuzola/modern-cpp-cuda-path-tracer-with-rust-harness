@@ -77,8 +77,9 @@ public:
             // Both distances carry up to gamma(3) of relative error, so the computed exit can
             // fall short of the true one and reject a box the exact arithmetic keeps - the
             // crack along a shared face between two boxes. Widening the exit by twice that
-            // bound covers the error on both ends (PBRT 6.8.2, Ize 2013). A negative t_far
-            // only grows more negative, and a box behind the origin is rejected either way.
+            // bound covers the error on both ends (PBRT 6.8.2, Ize 2013). Only ahead of the
+            // origin: scaling a negative t_far moves it away from zero and narrows the box,
+            // so no query reaches behind its origin; bvh_closest_hit asserts it.
             t_far *= far_scale;
             if (t_near > ray_t.min) ray_t.min = t_near;
             if (t_far < ray_t.max) ray_t.max = t_far;

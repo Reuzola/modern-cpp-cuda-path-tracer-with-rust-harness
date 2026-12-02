@@ -46,8 +46,8 @@ bool intersect_quad(const Ray& r, const Interval& ray_t, const QuadShape& quad, 
     // Taken from the corner, so the rounding grows with how far the origin is from the quad rather
     // than with the quad's coordinates. An origin within that rounding of the plane cannot be told
     // from a point on it - the ray is leaving the surface or grazing it - so there is nothing to find.
-    // Tested before the division: both sides of |t| <= t_error share the same |n . d|, and the sign is
-    // left to the interval, so a query reaching behind its origin keeps the hits there.
+    // Tested before the division: both sides of |t| <= t_error share the same |n . d|. Nothing here
+    // depends on the sign of the direction, so a reversed ray finds the same hit at exactly -t.
     if (std::fabs(plane_distance) <= gamma(plane_rounding_order) * dot(component_abs(quad.normal), component_abs(to_corner))) return false;
 
     const Float t = plane_distance / dot(quad.normal, r.direction());

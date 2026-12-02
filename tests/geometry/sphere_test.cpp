@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <limits>
 #include <numbers>
+#include <optional>
 
 namespace {
 
@@ -70,6 +71,21 @@ TEST_CASE("a ray starting inside leaves through the far surface", "[geometry][sp
     require_near(rec.t, 1.0_f);
     require_vec_near(rec.normal, Vec3(0, 0, -1));
     REQUIRE_FALSE(rec.front_face);
+}
+
+TEST_CASE("a reversed ray meets the sphere at exactly the negated root", "[geometry][sphere]") {
+    // From inside, the near root lies behind the origin. The reversed ray has both roots negated, so its
+    // first one ahead is that near root: the mirror a medium's boundary search relies on.
+    const Ray out(Point3(0.1_f, 0.2_f, 5.3_f), Vec3(0.3_f, -0.4_f, 1.1_f));
+    const Ray reversed(out.origin(), -out.direction(), out.time());
+
+    const std::optional<pt::Float> behind = intersect_sphere(out, Interval::universe, ahead.shape());
+    REQUIRE(behind);
+    REQUIRE(*behind < 0.0_f);
+
+    const std::optional<pt::Float> mirrored = intersect_sphere(reversed, visible, ahead.shape());
+    REQUIRE(mirrored);
+    REQUIRE(pt_test::same_bits(*mirrored, -*behind));
 }
 
 TEST_CASE("the sphere's interval test is strict", "[geometry][sphere]") {

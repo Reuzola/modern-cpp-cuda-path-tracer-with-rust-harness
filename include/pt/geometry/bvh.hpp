@@ -8,6 +8,7 @@
 #include "pt/math/vec3.hpp"
 #include "pt/util/stats.hpp"
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
@@ -88,7 +89,10 @@ concept BvhLeafTest = std::invocable<F&, const BvhNode&, const Interval&> &&
 // Returns the nearest distance a leaf reported, or nothing: a caller one level up narrows by it.
 template <BvhLeafTest LeafTest>
 [[nodiscard]] std::optional<Float> bvh_closest_hit(const BvhTopology& topology, const Ray& r, const Interval& ray_t, LeafTest leaf_test) {
-    const std::span<const BvhNode> nodes = topology.nodes;
+    // The node test widens its bounds for distances ahead of the origin only: a query that reached
+    // behind it could lose a box there.
+    assert(ray_t.min >= 0);
+    std::span<const BvhNode> nodes = topology.nodes;
     if (nodes.empty()) return std::nullopt;
 
     // Divided once per query, not once per node. It must live here rather than in Ray: a bottom-level tree is

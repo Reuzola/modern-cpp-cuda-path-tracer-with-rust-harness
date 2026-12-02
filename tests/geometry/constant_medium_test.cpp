@@ -3,6 +3,7 @@
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
+#include "pt/geometry/triangle.hpp"
 #include "pt/materials/isotropic.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
@@ -15,8 +16,13 @@
 #include "pt/textures/texture_ref.hpp"
 #include "support/test_support.hpp"
 #include "support/top_level_support.hpp"
+#include <algorithm>
+#include <array>
+#include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <optional>
 
 namespace {
@@ -245,9 +251,9 @@ TEST_CASE("a ray starting inside begins scattering at once", "[geometry][medium]
     const ConstantMedium medium{top_level_of({&cloud}), 1.0_f, pt::MaterialRef{}};
 
     // Origin at the centre of the volume, and an interval that reaches behind it.
-    // The entry distance is negative there and gets pulled up to the origin, so a
-    // camera parked inside the fog sees fog from where it stands rather than
-    // sampling a point behind itself.
+    // The volume was entered behind the origin, but its part on this ray starts
+    // at the origin, so a camera parked inside the fog sees fog from where it
+    // stands rather than sampling a point behind itself.
     Sampler sampler = make_sampler(39);
     const std::optional<Float> t = medium.sample_distance(Ray(Point3(0, 0, 15), Vec3(0, 0, 1)), Interval::universe, sampler);
     REQUIRE(t);
@@ -302,4 +308,61 @@ TEST_CASE("a mesh boundary holds its medium for a ray that starts inside", "[geo
         REQUIRE(*t >= 0.0_f);
         REQUIRE(*t <= 0.9_f);
     }
+}
+
+TEST_CASE("a mesh boundary holds its medium where two faces meet behind the origin", "[geometry][medium]") {
+    const pt::Mesh mesh(closed_cube(), pt::MaterialRef{});
+
+    // Every origin below is at least 0.3 from the nearest face; at this density a free path that long
+    // never comes up, so a missing event can only mean a missing medium.
+    const ConstantMedium medium{top_level_of({&mesh}), 1000.0_f, pt::MaterialRef{}};
+    Sampler sampler = make_sampler(41);
+
+    // Each ray points straight away from a point on one of the cube's twelve edges, so the crossing behind
+    // its origin is where two triangles meet. Usually both report it, often a unit in the last place apart: a
+    // search that takes the next crossing after the entry for the exit takes that copy, and the medium
+    // vanishes. Sometimes neither reports it - the triangle test is not watertight, and which rays slip
+    // through an edge depends on the scalar type and on FMA - and then no search could see the crossing.
+    // Those rays are left out; the count of split reports keeps the case from passing on none.
+    const Point3 origins[] = {Point3(0.2_f, -0.3_f, 0.1_f), Point3(-0.45_f, 0.35_f, -0.6_f), Point3(0.7_f, 0.05_f, 0.33_f)};
+    int split_reports = 0;
+
+    for (std::size_t o = 0; o < std::size(origins); ++o) {
+        for (int edge = 0; edge < 12; ++edge) {
+            for (int step = 1; step < 8; ++step) {
+                // Edge `edge` runs along axis edge / 4, at -1 or +1 on the other two as its low bits say.
+                const int axis = edge / 4;
+                const Float along = -1.0_f + 0.25_f * static_cast<Float>(step);
+                const Float first = (edge & 1) != 0 ? 1.0_f : -1.0_f;
+                const Float second = (edge & 2) != 0 ? 1.0_f : -1.0_f;
+                const Point3 on_edge = axis == 0   ? Point3(along, first, second)
+                                       : axis == 1 ? Point3(first, along, second)
+                                                   : Point3(first, second, along);
+                const Ray r(origins[o], origins[o] - on_edge);
+
+                // The crossing behind, as the triangles report it to the reversed ray. From inside a convex
+                // volume that ray meets the surface once, so every report is this one crossing.
+                const Ray reversed(r.origin(), -r.direction(), r.time());
+                int reports = 0;
+                Float nearest = pt::infinity;
+                Float farthest = -pt::infinity;
+                for (std::size_t k = 0; k < mesh.triangle_count(); ++k) {
+                    const auto [a, b, c] = mesh.triangle(k);
+                    pt::TriangleHit hit{};
+                    if (!pt::intersect_triangle(reversed, visible, a, b, c, hit)) continue;
+                    ++reports;
+                    nearest = std::min(nearest, hit.t);
+                    farthest = std::max(farthest, hit.t);
+                }
+                if (reports == 0) continue;
+                if (nearest < farthest) ++split_reports;
+
+                CAPTURE(o, edge, step, reports);
+                const std::optional<Float> t = medium.sample_distance(r, visible, sampler);
+                REQUIRE(t);
+                REQUIRE(*t >= 0.0_f);
+            }
+        }
+    }
+    REQUIRE(split_reports > 0);
 }
