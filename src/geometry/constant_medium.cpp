@@ -1,5 +1,6 @@
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/core/hit_record.hpp"
+#include "pt/geometry/primitive_store.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
@@ -52,28 +53,17 @@ void ConstantMedium::fill(const Ray& r, Float t, HitRecord& rec) const noexcept 
 }
 
 std::optional<Interval> ConstantMedium::inside(const Ray& r) const noexcept {
-    const Interval ahead(0.0_f, infinity);
-    SurfaceHit first{};
+    const LineCrossings crossings = boundary_.crossings(r);
+    if (crossings.ahead == infinity) return std::nullopt;
 
-    // The boundary is asked for distances only: nothing on it is ever shaded, so its records would be filled for nothing.
-    // Nothing ahead: the volume is behind the origin or off the line, and one query has said so.
-    if (!boundary_.intersect(r, ahead, first)) return std::nullopt;
+    // Crossed behind the origin as well as ahead of it: the origin is inside, and the span starts there.
+    if (crossings.behind) return Interval(0.0_f, crossings.ahead);
 
-    const Ray reversed(r.origin(), -r.direction(), r.time());
-    SurfaceHit behind{};
+    if (crossings.past_ahead == infinity) return std::nullopt;
 
-    // A crossing behind as well as ahead: the origin is inside. Asked of the reversed ray rather than with an
-    // interval that reaches behind the origin, which the node test does not bound conservatively.
-    if (boundary_.intersect(reversed, ahead, behind)) return Interval(0.0_f, first.t());
-
-    SurfaceHit second{};
-
-    // Open intervals naturally reject the entry hit at its own distance without nudging. This avoids
-    // fixed t-offsets, whose actual world-space distance varies with the ray direction's length.
     // Outside, so the first crossing ahead is the entry and the next one the exit. One crossing alone is an
     // open surface or a tangent, and holds nothing.
-    if (!boundary_.intersect(r, Interval(first.t(), infinity), second)) return std::nullopt;
-    return Interval(first.t(), second.t());
+    return Interval(crossings.ahead, crossings.past_ahead);
 }
 
 } // namespace pt

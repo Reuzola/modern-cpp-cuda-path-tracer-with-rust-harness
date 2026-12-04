@@ -31,8 +31,7 @@ private:
     MaterialRef phase_function_{};
 
     // The part of r's forward half that lies in the volume: from the origin when r starts inside, from where it
-    // enters otherwise; nothing when the volume is not ahead of it. Never queries behind the origin: whether a
-    // crossing lies there is asked of the reversed ray, which the primitive tests answer as an exact mirror.
+    // enters otherwise; nothing when the volume is not ahead of it.
     [[nodiscard]] std::optional<Interval> inside(const Ray& r) const noexcept;
 };
 

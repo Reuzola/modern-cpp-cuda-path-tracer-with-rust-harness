@@ -1,12 +1,14 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/bottom_level_bvh.hpp"
+#include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/primitive_kind.hpp"
+#include "pt/geometry/primitive_store.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
@@ -27,12 +29,14 @@
 #include "support/placed_reference.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/test_support.hpp"
+#include <algorithm>
 #include <array>
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -335,4 +339,201 @@ TEST_CASE("a level of one mesh builds exactly the tree its triangles build", "[g
         REQUIRE(same_bits(a.bbox.z.min, e.bbox.z.min));
         REQUIRE(same_bits(a.bbox.z.max, e.bbox.z.max));
     }
+}
+
+namespace {
+
+// What crossings() must report, worked out the way it is for a tree too large to scan: closest-hit queries
+// ahead of the origin, the reversed ray for what lies behind. The reference a scan is held to.
+[[nodiscard]] pt::LineCrossings crossings_by_queries(const TopLevelBvh& tree, const Ray& r) {
+    pt::LineCrossings expected;
+
+    SurfaceHit first;
+    if (!tree.intersect(r, visible, first)) return expected;
+    expected.ahead = first.t();
+
+    SurfaceHit behind;
+    if (tree.intersect(Ray(r.origin(), -r.direction(), r.time()), visible, behind)) {
+        expected.behind = true;
+        return expected;
+    }
+
+    SurfaceHit second;
+    if (tree.intersect(r, Interval(first.t(), pt::infinity), second)) expected.past_ahead = second.t();
+    return expected;
+}
+
+// Only what both ways promise: past_ahead where nothing lies behind, and neither field where nothing lies ahead.
+void require_same_crossings(const pt::LineCrossings& actual, const pt::LineCrossings& expected) {
+    REQUIRE(same_bits(actual.ahead, expected.ahead));
+    if (expected.ahead == pt::infinity) return;
+
+    REQUIRE(actual.behind == expected.behind);
+    if (!expected.behind) REQUIRE(same_bits(actual.past_ahead, expected.past_ahead));
+}
+
+[[nodiscard]] pt::Float symmetric(Sampler& sampler) { return 2.0_f * sampler.next_scalar() - 1.0_f; }
+
+// A ray from anywhere within three half-extents of the box's centre, in any direction: starting inside,
+// outside with the surfaces ahead, outside with them behind, and off the line all come up often.
+[[nodiscard]] Ray ray_around(Sampler& sampler, const Aabb& box) {
+    const auto coordinate = [&sampler](const Interval& axis) {
+        const pt::Float half = 0.5_f * axis.size();
+        return axis.min + half + 3.0_f * half * symmetric(sampler);
+    };
+    // Drawn into named values: the order function arguments are evaluated in is unspecified.
+    const pt::Float x = coordinate(box.x);
+    const pt::Float y = coordinate(box.y);
+    const pt::Float z = coordinate(box.z);
+    const pt::Float dx = symmetric(sampler);
+    const pt::Float dy = symmetric(sampler);
+    const pt::Float dz = symmetric(sampler);
+    return Ray(Point3(x, y, z), Vec3(dx, dy, dz));
+}
+
+// A closed cube over [-1, 1] on every axis: twelve triangles on eight shared corners.
+[[nodiscard]] pt::MeshData closed_cube() {
+    pt::MeshData data;
+    for (int i = 0; i < 8; ++i) {
+        data.positions.emplace_back((i & 1) != 0 ? 1.0_f : -1.0_f, (i & 2) != 0 ? 1.0_f : -1.0_f,
+                                    (i & 4) != 0 ? 1.0_f : -1.0_f);
+    }
+    data.indices = {0, 1, 3, 0, 3, 2, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
+                    2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 3, 7, 1, 7, 5};
+    return data;
+}
+
+// Twelve triangles kept in one leaf: a traversal step priced far above any test.
+const BvhBuildSettings one_leaf{.traversal_cost = 1000.0_f, .max_leaf_size = 12};
+
+// A ray from around the cube aimed at a point on one of its edges: both triangles that share the edge report
+// the crossing there, exactly equal or a unit in the last place apart.
+[[nodiscard]] Ray ray_through_edge(Sampler& sampler) {
+    const int edge = static_cast<int>(sampler.next_scalar() * 12.0_f);
+    const pt::Float along = symmetric(sampler);
+    const pt::Float first = (edge & 1) != 0 ? 1.0_f : -1.0_f;
+    const pt::Float second = (edge & 2) != 0 ? 1.0_f : -1.0_f;
+    const int axis = edge / 4;
+    const Point3 on_edge = axis == 0 ? Point3(along, first, second) : axis == 1 ? Point3(first, along, second)
+                                                                                : Point3(first, second, along);
+
+    const pt::Float ox = symmetric(sampler);
+    const pt::Float oy = symmetric(sampler);
+    const pt::Float oz = symmetric(sampler);
+    const Point3 origin = on_edge + 3.0_f * Vec3(ox, oy, oz);
+    return Ray(origin, on_edge - origin);
+}
+
+// Holds `tree` to the queries' answer on rays around its box, and through the cube's edges when it is the cube.
+// Also requires that rays starting inside and rays finding a second crossing both came up, so a generator that
+// drifted would not leave the comparison vacuous.
+void require_crossings_as_queried(const TopLevelBvh& tree, std::uint64_t stream, bool through_cube_edges) {
+    Sampler sampler{pt::sampler_seed(stream, 0, 0)};
+    int saw_behind = 0;
+    int saw_past = 0;
+
+    for (int i = 0; i < 4000; ++i) {
+        const Ray r = ray_around(sampler, tree.bounding_box());
+        const pt::LineCrossings expected = crossings_by_queries(tree, r);
+        CAPTURE(i);
+        require_same_crossings(tree.crossings(r), expected);
+
+        saw_behind += expected.ahead != pt::infinity && expected.behind ? 1 : 0;
+        saw_past += expected.past_ahead != pt::infinity ? 1 : 0;
+    }
+    REQUIRE(saw_behind > 0);
+    REQUIRE(saw_past > 0);
+
+    if (!through_cube_edges) return;
+    for (int i = 0; i < 4000; ++i) {
+        const Ray r = ray_through_edge(sampler);
+        CAPTURE(i);
+        require_same_crossings(tree.crossings(r), crossings_by_queries(tree, r));
+    }
+}
+
+} // namespace
+
+TEST_CASE("crossings fold in to the same answer in any order", "[geometry][top_level_bvh][crossings]") {
+    // Two crossings ahead, one behind, a copy of the nearest, and two values no query accepts: a crossing
+    // at the origin and one at infinity. Every one of the 5040 orders must give the same three fields.
+    const std::array<pt::Float, 7> ts{3.0_f, -1.0_f, 1.0_f, 2.0_f, 1.0_f, 0.0_f, pt::infinity};
+    std::array<std::size_t, 7> order{0, 1, 2, 3, 4, 5, 6};
+    do {
+        pt::LineCrossings c;
+        for (const std::size_t i : order)
+            c.add(ts[i]);
+        REQUIRE(c.ahead == 1.0_f);
+        REQUIRE(c.past_ahead == 2.0_f);
+        REQUIRE(c.behind);
+    } while (std::ranges::next_permutation(order).found);
+
+    // Nor does the mirror accept what the query's interval refuses: -infinity, NaN and a negative zero.
+    pt::LineCrossings none;
+    none.add(-pt::infinity);
+    none.add(std::numeric_limits<pt::Float>::quiet_NaN());
+    none.add(-0.0_f);
+    REQUIRE(none.ahead == pt::infinity);
+    REQUIRE(none.past_ahead == pt::infinity);
+    REQUIRE_FALSE(none.behind);
+}
+
+TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[geometry][top_level_bvh][crossings]") {
+    SECTION("a sphere") {
+        const pt::Sphere sphere(Point3(0.3_f, -0.2_f, 0.1_f), 1.7_f, pt::MaterialRef{});
+        const std::array<LevelItem, 1> items{&sphere};
+        const TopLevelBvh tree(items, {});
+        REQUIRE(tree.topology().nodes.size() == 1);
+        require_crossings_as_queried(tree, 60, false);
+    }
+
+    SECTION("a box of quads") {
+        pt::Arena<Hittable> arena;
+        const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
+        const std::vector<LevelItem> items(faces.faces.begin(), faces.faces.end());
+        const TopLevelBvh tree(items, {}, pt::box_build_settings);
+        REQUIRE(tree.topology().nodes.size() == 1);
+        require_crossings_as_queried(tree, 61, false);
+    }
+
+    SECTION("a mesh") {
+        const Mesh mesh(closed_cube(), pt::MaterialRef{});
+        const std::array<LevelItem, 1> items{&mesh};
+        const TopLevelBvh tree(items, {}, one_leaf);
+        REQUIRE(tree.topology().nodes.size() == 1);
+        require_crossings_as_queried(tree, 62, true);
+    }
+
+    SECTION("a mesh placed by an instance") {
+        const Mesh mesh(closed_cube(), pt::MaterialRef{});
+        const std::array<LevelItem, 1> cube{&mesh};
+        std::vector<BottomLevelBvh> bottoms;
+        bottoms.emplace_back(cube, one_leaf);
+        const std::array<LevelItem, 1> placed{Instance(Transform::rotation_y(30.0_f), 0)};
+        const TopLevelBvh tree(placed, std::move(bottoms));
+        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.bottom_levels()[0].is_single_leaf());
+        require_crossings_as_queried(tree, 63, false);
+    }
+
+    SECTION("a box placed by an instance") {
+        pt::Arena<Hittable> arena;
+        const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
+        const std::vector<LevelItem> quads(faces.faces.begin(), faces.faces.end());
+        std::vector<BottomLevelBvh> bottoms;
+        bottoms.emplace_back(quads, pt::box_build_settings);
+        const std::array<LevelItem, 1> placed{Instance(Transform::rotation_y(30.0_f), 0)};
+        const TopLevelBvh tree(placed, std::move(bottoms));
+        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.bottom_levels()[0].is_single_leaf());
+        require_crossings_as_queried(tree, 64, false);
+    }
+}
+
+TEST_CASE("a tree of several leaves answers crossings through its queries", "[geometry][top_level_bvh][crossings]") {
+    const Mesh mesh(closed_cube(), pt::MaterialRef{});
+    const std::array<LevelItem, 1> items{&mesh};
+    const TopLevelBvh tree(items, {}, BvhBuildSettings{.max_leaf_size = 1});
+    REQUIRE(tree.topology().nodes.size() > 1);
+    require_crossings_as_queried(tree, 65, true);
 }

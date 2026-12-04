@@ -7,6 +7,7 @@
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
+#include <cassert>
 #include <optional>
 #include <span>
 
@@ -25,6 +26,15 @@ public:
 
     // Writes the record of the candidate `hit` names; `r` must be the ray it was found with.
     void fill(const PrimitiveHit& hit, const Ray& r, HitRecord& rec) const noexcept { store_.fill(hit, r, rec); }
+
+    // Whether the whole tree is its root leaf, which is what lets a scan stand in for a traversal.
+    [[nodiscard]] bool is_single_leaf() const noexcept { return topology_.nodes.size() == 1; }
+
+    // Folds every crossing of r's line with this tree into `out`. Only for a tree that is a single leaf.
+    void scan_crossings(const Ray& r, LineCrossings& out) const noexcept {
+        assert(is_single_leaf());
+        store_.crossings_in_leaf(topology_.nodes[0], r, out);
+    }
 
     // Root bounds, or an empty box when the tree holds no primitives.
     [[nodiscard]] Aabb bounding_box() const noexcept;

@@ -48,6 +48,12 @@ public:
     // scans write the winner straight into the caller's report, with no local copy to clear and hand back.
     [[nodiscard]] bool intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out) const noexcept;
 
+    // The crossings of r's line with the surfaces this tree holds, around r's origin. A tree that is one leaf,
+    // whose instances lead to trees that are each one leaf, is scanned in a single pass over the line. Any other
+    // is asked with closest-hit queries ahead of the origin, the reversed ray standing in for what lies behind;
+    // those look for past_ahead only when nothing lies behind, and for neither when nothing lies ahead.
+    [[nodiscard]] LineCrossings crossings(const Ray& r) const noexcept;
+
     // Writes the record of a hit intersect() returned for the same ray. An instanced winner's ray is moved into
     // its space again here rather than kept from the query: the same transform of the same ray, bit for bit.
     void fill(const SurfaceHit& hit, const Ray& r, HitRecord& rec) const noexcept;
@@ -72,6 +78,10 @@ private:
     PrimitiveStore store_;                      // This tree's own primitives
     std::vector<Instance> instances_;           // Leaf order
     std::vector<BottomLevelBvh> bottom_levels_; // What instances_ name by index
+    bool scannable_{false};                     // Set once built: the root is a leaf, and so is every tree its instances name
+
+    // The same answer through queries, for a tree too large to scan.
+    [[nodiscard]] LineCrossings crossings_by_query(const Ray& r) const noexcept;
 };
 
 // In the header like the bottom level's fill: the dispatch is one branch, and a call around it costs more than it does.

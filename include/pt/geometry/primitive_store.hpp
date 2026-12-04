@@ -6,6 +6,7 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/triangle.hpp"
 #include "pt/materials/material_ref.hpp"
+#include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
@@ -37,6 +38,32 @@ struct PrimitiveHit {
 // Three scalars, a slot and a kind: what a query carries from report to report and hands to the fill.
 static_assert(sizeof(PrimitiveHit) == 3 * sizeof(Float) + 2 * sizeof(std::uint32_t));
 
+// Where a line meets a set of surfaces, around a point on it: the nearest crossing ahead of the point, the
+// nearest one beyond that, and whether any lies behind it. A closed convex volume's span on the line is read
+// from these three. A crossing two faces both report counts once only if the two reports agree to the bit.
+struct LineCrossings {
+    Float ahead{infinity};      // Nearest crossing at t > 0
+    Float past_ahead{infinity}; // Nearest crossing beyond `ahead`
+    bool behind{false};         // Some crossing at t < 0
+
+    // Folds in one crossing at parameter t, with the same result in whatever order crossings arrive. Ahead and
+    // behind are the open interval a closest-hit query uses, and its mirror, so a scan accepts exactly what the
+    // queries it stands in for accept.
+    constexpr void add(Float t) noexcept {
+        const Interval positive(0.0_f, infinity);
+        if (positive.surrounds(t)) {
+            if (t < ahead) {
+                past_ahead = ahead;
+                ahead = t;
+            } else if (ahead < t && t < past_ahead) {
+                past_ahead = t;
+            }
+        } else if (positive.surrounds(-t)) {
+            behind = true;
+        }
+    }
+};
+
 // The leaf scan runs in every traversal's inner loop, so it lives in the header where each tree's traversal can inline it.
 namespace detail {
 
@@ -60,6 +87,16 @@ struct ShapeTraits<SphereShape> {
     [[nodiscard]] static constexpr PrimitiveHit report(const Hit& hit, std::uint32_t slot) noexcept {
         return {.t = hit, .slot = slot, .kind = kind};
     }
+
+    // Every crossing of r's whole line, behind the origin as well as ahead: no box test is involved here, and
+    // each kind's test is a mirror image under a reversed direction, so its sign is as exact as its magnitude.
+    static void add_crossings(const Ray& r, const SphereShape& shape, LineCrossings& out) noexcept {
+        const std::optional<SphereRoots> roots = sphere_roots(r, shape);
+        if (!roots) return;
+
+        out.add(roots->near_root);
+        out.add(roots->far_root);
+    }
 };
 
 template <>
@@ -74,6 +111,11 @@ struct ShapeTraits<QuadShape> {
     [[nodiscard]] static constexpr PrimitiveHit report(const Hit& hit, std::uint32_t slot) noexcept {
         return {.t = hit.t, .u = hit.alpha, .v = hit.beta, .slot = slot, .kind = kind};
     }
+
+    static void add_crossings(const Ray& r, const QuadShape& shape, LineCrossings& out) noexcept {
+        QuadHit hit{};
+        if (intersect_quad(r, Interval::universe, shape, hit)) out.add(hit.t);
+    }
 };
 
 template <>
@@ -87,6 +129,11 @@ struct ShapeTraits<TriangleCorners> {
 
     [[nodiscard]] static constexpr PrimitiveHit report(const Hit& hit, std::uint32_t slot) noexcept {
         return {.t = hit.t, .u = hit.b1, .v = hit.b2, .slot = slot, .kind = kind};
+    }
+
+    static void add_crossings(const Ray& r, const TriangleCorners& shape, LineCrossings& out) noexcept {
+        TriangleHit hit{};
+        if (intersect_triangle(r, Interval::universe, shape.v0, shape.v1, shape.v2, hit)) out.add(hit.t);
     }
 };
 
@@ -113,6 +160,16 @@ template <typename Shape>
     return leaf_hit ? std::optional<Float>(closest) : std::nullopt;
 }
 
+// Every crossing of one leaf's run, folded into `out`. Nothing narrows: a scan wants the second crossing too.
+template <typename Shape>
+void crossings_in_run(std::span<const Shape> shapes, const BvhNode& leaf, const Ray& r, LineCrossings& out) noexcept {
+    const std::uint32_t end = leaf.offset + static_cast<std::uint32_t>(leaf.count);
+    for (std::uint32_t slot = leaf.offset; slot < end; ++slot) {
+        count_leaf_test();
+        ShapeTraits<Shape>::add_crossings(r, shapes[slot], out);
+    }
+}
+
 } // namespace detail
 
 // The primitives of one tree, each kind in its own arrays and laid out in the tree's leaf order, so a leaf
@@ -137,6 +194,9 @@ public:
     // Tests one leaf of a kind this store holds inside `open`, narrowing as it goes.
     // A candidate that narrows overwrites `hit`, its kind included.
     [[nodiscard]] std::optional<Float> closest_in_leaf(const BvhNode& leaf, const Ray& r, const Interval& open, PrimitiveHit& hit) const noexcept;
+
+    // Folds every crossing of r's line with one leaf of a kind this store holds into `out`.
+    void crossings_in_leaf(const BvhNode& leaf, const Ray& r, LineCrossings& out) const noexcept;
 
     // Writes the record of the candidate `hit` names. `r` must be the ray it was found with: a sphere reprojects
     // along it, and orientation is decided against it.
@@ -185,6 +245,24 @@ inline std::optional<Float> PrimitiveStore::closest_in_leaf(const BvhNode& leaf,
     }
 
     return t;
+}
+
+inline void PrimitiveStore::crossings_in_leaf(const BvhNode& leaf, const Ray& r, LineCrossings& out) const noexcept {
+    assert(is_primitive_kind(leaf.kind));
+
+    switch (leaf.kind) {
+    case PrimitiveKind::sphere:
+        detail::crossings_in_run<SphereShape>(spheres_.shapes, leaf, r, out);
+        break;
+    case PrimitiveKind::quad:
+        detail::crossings_in_run<QuadShape>(quads_.shapes, leaf, r, out);
+        break;
+    case PrimitiveKind::triangle:
+        detail::crossings_in_run<TriangleCorners>(triangles_.corners, leaf, r, out);
+        break;
+    case PrimitiveKind::instance:
+        break; // Excluded above: a leaf of children is its tree's to walk.
+    }
 }
 
 } // namespace pt
