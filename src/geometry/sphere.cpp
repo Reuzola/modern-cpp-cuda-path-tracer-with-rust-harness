@@ -74,6 +74,21 @@ Aabb sphere_bounds(const SphereShape& sphere) noexcept {
 }
 
 std::optional<Float> intersect_sphere(const Ray& r, const Interval& ray_t, const SphereShape& sphere) noexcept {
+    const std::optional<SphereRoots> roots = sphere_roots(r, sphere);
+    if (!roots) return std::nullopt;
+
+    Float root = roots->near_root;
+    if (!ray_t.surrounds(root)) {
+        root = roots->far_root;
+        if (!ray_t.surrounds(root)) {
+            return std::nullopt;
+        }
+    }
+
+    return root;
+}
+
+std::optional<SphereRoots> sphere_roots(const Ray& r, const SphereShape& sphere) noexcept {
     const Point3 center = sphere.center_at(r.time());
     const Vec3 oc = center - r.origin();
     const Float a = r.direction().length_squared();
@@ -89,16 +104,7 @@ std::optional<Float> intersect_sphere(const Ray& r, const Interval& ray_t, const
 
     const Float near_root = std::fmin(q / a, c / q);
     const Float far_root = std::fmax(q / a, c / q);
-
-    Float root = near_root;
-    if (!ray_t.surrounds(root)) {
-        root = far_root;
-        if (!ray_t.surrounds(root)) {
-            return std::nullopt;
-        }
-    }
-
-    return root;
+    return SphereRoots{.near_root = near_root, .far_root = far_root};
 }
 
 void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, MaterialRef mat, HitRecord& rec) noexcept {

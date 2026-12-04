@@ -32,6 +32,15 @@ static_assert(std::is_trivially_copyable_v<SphereShape>);
 // Geometric test only: the nearest root inside ray_t, at the centre the ray's time selects.
 [[nodiscard]] std::optional<Float> intersect_sphere(const Ray& r, const Interval& ray_t, const SphereShape& sphere) noexcept;
 
+// Both parameters at which r's line meets the sphere, nearer first, whatever their sign; nothing when it
+// misses. A tangent line gives the same root twice.
+struct SphereRoots {
+    Float near_root{};
+    Float far_root{};
+};
+
+[[nodiscard]] std::optional<SphereRoots> sphere_roots(const Ray& r, const SphereShape& sphere) noexcept;
+
 // Everything a hit carries beyond its distance, for the one candidate that won.
 void fill_sphere_record(const Ray& r, const SphereShape& sphere, Float t, MaterialRef mat, HitRecord& rec) noexcept;
 
