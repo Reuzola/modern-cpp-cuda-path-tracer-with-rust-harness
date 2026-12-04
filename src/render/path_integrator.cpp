@@ -1,6 +1,7 @@
 #include "pt/render/path_integrator.hpp"
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/constant_medium.hpp"
+#include "pt/geometry/media.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material.hpp"
 #include "pt/materials/material_store.hpp"
@@ -116,22 +117,13 @@ bool PathIntegrator::next_interaction(const Ray& r, Sampler& sampler, HitRecord&
     count_ray_query();
     SurfaceHit surface;
     const bool hit_surface = world_.intersect(r, Interval(0.0_f, infinity), surface);
-    Float t_limit = hit_surface ? surface.t() : infinity;
+    const Float t_limit = hit_surface ? surface.t() : infinity;
 
     // Free-flight sampling happens here rather than inside the world query so that
     // the sampler stream advances with the light path, not with traversal order.
-    const ConstantMedium* scattering = nullptr;
-
-    // Each medium sees only the segment in front of the nearest event so far, so the last one to report is the nearest.
-    for (const ConstantMedium& medium : media_) {
-        if (const std::optional<Float> t = medium.sample_distance(r, Interval(0.0_f, t_limit), sampler)) {
-            t_limit = *t;
-            scattering = &medium;
-        }
-    }
-
-    if (scattering != nullptr) {
-        scattering->fill(r, t_limit, rec);
+    const std::optional<MediumEvent> event = media_.nearest_scattering(r, Interval(0.0_f, t_limit), sampler);
+    if (event) {
+        media_.fill(*event, r, rec);
         return true;
     }
 

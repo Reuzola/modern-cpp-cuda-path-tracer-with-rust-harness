@@ -1,4 +1,5 @@
 #include "pt/geometry/constant_medium.hpp"
+#include "pt/geometry/media.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
@@ -26,7 +27,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <cmath>
 #include <cstdint>
-#include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -41,6 +42,7 @@ using pt::Isotropic;
 using pt::Lambertian;
 using pt::MaterialRef;
 using pt::MaterialStore;
+using pt::Media;
 using pt::Metal;
 using pt::PathIntegrator;
 using pt::Point3;
@@ -72,7 +74,7 @@ using pt_test::top_level_of;
 const Ray forward{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
 const ImportanceTargets no_targets;
-const std::span<const ConstantMedium> no_media;
+const Media no_media{};
 
 const Color background{0.2_f, 0.4_f, 0.6_f};
 
@@ -439,8 +441,9 @@ TEST_CASE("a medium in front of a surface hides it", "[render][integrator]") {
     // Dense enough that a free path of two units is never sampled: the mean free
     // path is a fiftieth of a unit.
     const Sphere boundary{Point3(0, 0, 2), 1.0_f, MaterialRef{}};
-    std::vector<ConstantMedium> media;
-    media.emplace_back(top_level_of({&boundary}), 50.0_f, soot);
+    std::vector<ConstantMedium> boundaries;
+    boundaries.emplace_back(top_level_of({&boundary}), 50.0_f, soot);
+    const Media media(std::move(boundaries));
 
     const PathIntegrator integrator{world, media, materials, no_targets, Color(0, 0, 0), 8};
 
@@ -465,8 +468,9 @@ TEST_CASE("a medium behind a surface is not sampled", "[render][integrator]") {
 
     // The same dense fog, moved behind the light.
     const Sphere boundary{Point3(0, 0, 8), 1.0_f, MaterialRef{}};
-    std::vector<ConstantMedium> media;
-    media.emplace_back(top_level_of({&boundary}), 50.0_f, soot);
+    std::vector<ConstantMedium> boundaries;
+    boundaries.emplace_back(top_level_of({&boundary}), 50.0_f, soot);
+    const Media media(std::move(boundaries));
 
     const PathIntegrator integrator{world, media, materials, no_targets, Color(0, 0, 0), 8};
 

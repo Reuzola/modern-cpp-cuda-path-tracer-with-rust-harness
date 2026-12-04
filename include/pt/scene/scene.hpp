@@ -3,6 +3,7 @@
 #include "pt/core/sampleable.hpp"
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/constant_medium.hpp"
+#include "pt/geometry/media.hpp"
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
@@ -20,7 +21,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -102,13 +102,15 @@ public:
     // Where every staged object will be placed, without building anything: the plan build_bvh() builds.
     [[nodiscard]] LevelPlan plan() const;
 
-    // Builds the world from every staged object. Once only: an object staged afterwards would join nothing.
+    // Builds the world and the media from everything staged. Once only: anything staged afterwards would join nothing.
     void build_bvh();
 
-    // Built at once: a boundary is flattened into a tree of its own and never joins the world.
+    // Its boundary is flattened into a tree of its own at once and never
+    // joins the world; the medium joins the scene's media when build_bvh() builds them.
     void add_medium(SceneNode boundary, Float density, MaterialRef phase_function);
 
-    [[nodiscard]] std::span<const ConstantMedium> media() const noexcept { return media_; }
+    // Empty until build_bvh() has run, like the world.
+    [[nodiscard]] const Media& media() const noexcept { return media_; }
 
     [[nodiscard]] const BvhStats& bvh_stats() const noexcept { return bvh_stats_; }
     [[nodiscard]] BvhStats& bvh_stats() noexcept { return bvh_stats_; }
@@ -124,7 +126,8 @@ private:
     std::vector<SceneNode> roots_; // Objects waiting for build_bvh()
     TopLevelBvh world_;            // Empty until build_bvh(); reads meshes_ and the materials, never objects_
     bool built_{};
-    std::vector<ConstantMedium> media_;
+    std::vector<ConstantMedium> staged_media_; // Media waiting for build_bvh(), in the order that becomes their ids
+    Media media_;                              // Empty until build_bvh()
     ImportanceTargets importance_targets_;
     BvhStats bvh_stats_{};
 };

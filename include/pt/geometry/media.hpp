@@ -1,0 +1,47 @@
+#pragma once
+#include "pt/geometry/constant_medium.hpp"
+#include "pt/math/interval.hpp"
+#include "pt/math/scalar.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace pt {
+
+class Sampler;
+struct HitRecord;
+
+// A scattering event one of the media found, before anything is derived from it: where along the ray, and
+// which medium. Enough to fill the record later, as a SurfaceHit is for a surface.
+struct MediumEvent {
+    Float t{};
+    std::uint32_t medium{}; // The medium's id: its position among the media the set was built from
+};
+
+// The scene's participating media, asked as one: which of them, if any, scatters a ray first within a
+// segment. Built once from every medium, in the order given; that order is each medium's id, and nothing
+// built later - an order of visits, a tree - may change it.
+class Media {
+public:
+    // No media: every query finds nothing.
+    Media() = default;
+
+    explicit Media(std::vector<ConstantMedium> media) noexcept;
+
+    [[nodiscard]] bool empty() const noexcept { return media_.empty(); }
+
+    [[nodiscard]] std::size_t size() const noexcept { return media_.size(); }
+
+    // The nearest scattering event inside ray_t, or nothing when every medium lets the ray through. Fills no
+    // record: a caller that bounded ray_t by the nearest surface fills whichever of the two wins.
+    [[nodiscard]] std::optional<MediumEvent> nearest_scattering(const Ray& r, const Interval& ray_t, Sampler& sampler) const;
+
+    // Writes the record of an event nearest_scattering() returned for the same ray.
+    void fill(const MediumEvent& event, const Ray& r, HitRecord& rec) const noexcept;
+
+private:
+    std::vector<ConstantMedium> media_; // Indexed by id
+};
+
+} // namespace pt

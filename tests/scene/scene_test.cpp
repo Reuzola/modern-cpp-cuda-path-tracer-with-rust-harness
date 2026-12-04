@@ -1,6 +1,7 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/constant_medium.hpp"
+#include "pt/geometry/media.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/materials/lambertian.hpp"
@@ -178,19 +179,24 @@ TEST_CASE("media live beside the world, not inside it", "[scene]") {
 
     scene.add_medium(boundary, 0.5_f, phase);
 
+    // Staged, like the world: the media are built from what was staged when build_bvh() runs.
+    REQUIRE(scene.media().empty());
+
+    scene.build_bvh();
+
     REQUIRE(scene.media().size() == 1);
 
     // The boundary is not added to the world: a volume is not a surface, and the
-    // integrator walks the media list separately after its surface query. Adding
+    // integrator asks the media separately after its surface query. Adding
     // it to both would put a visible shell around every cloud.
     HitRecord rec;
     REQUIRE_FALSE(scene.world().hit(forward, visible, rec));
 
     Sampler sampler = make_sampler(102);
-    const pt::ConstantMedium& medium = scene.media().front();
-    const std::optional<Float> t = medium.sample_distance(forward, visible, sampler);
-    REQUIRE(t);
-    medium.fill(forward, *t, rec);
+    const std::optional<pt::MediumEvent> event = scene.media().nearest_scattering(forward, visible, sampler);
+    REQUIRE(event);
+    REQUIRE(event->medium == 0);
+    scene.media().fill(*event, forward, rec);
 }
 
 TEST_CASE("building the world puts every staged object in it", "[scene]") {
