@@ -233,7 +233,10 @@ mod tests {
         let scene = parse(MINIMAL);
 
         assert_eq!(scene.render.tone_map.exposure, 1.0);
-        assert!(matches!(scene.render.tone_map.operator, ToneMapOperator::None));
+        assert!(matches!(
+            scene.render.tone_map.operator,
+            ToneMapOperator::None
+        ));
     }
 
     // `#[serde(default)]` on the struct: a partial tone_map keeps the defaults
@@ -248,7 +251,10 @@ mod tests {
         let scene = parse(&json);
 
         assert_eq!(scene.render.tone_map.exposure, 1.0);
-        assert!(matches!(scene.render.tone_map.operator, ToneMapOperator::Aces));
+        assert!(matches!(
+            scene.render.tone_map.operator,
+            ToneMapOperator::Aces
+        ));
     }
 
     #[test]
@@ -342,7 +348,12 @@ mod tests {
 
         let scene = parse(&json);
 
-        let Object::Mesh { filename, material, name } = &scene.objects[0] else {
+        let Object::Mesh {
+            filename,
+            material,
+            name,
+        } = &scene.objects[0]
+        else {
             panic!("the first object must be a mesh");
         };
 
@@ -389,7 +400,13 @@ mod tests {
 
         let scene = parse(&json);
 
-        let Object::Transform { translate, rotate, scale, .. } = &scene.objects[0] else {
+        let Object::Transform {
+            translate,
+            rotate,
+            scale,
+            ..
+        } = &scene.objects[0]
+        else {
             panic!("the first object must be a transform");
         };
 

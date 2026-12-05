@@ -16,7 +16,12 @@ pub fn compute_metrics(reference: &Image, actual: &Image) -> Metrics {
     let mut sum_squared = 0.0f64;
     let mut max_abs_diff = 0.0f64;
 
-    for (r, a) in reference.pixels.iter().copied().zip(actual.pixels.iter().copied()) {
+    for (r, a) in reference
+        .pixels
+        .iter()
+        .copied()
+        .zip(actual.pixels.iter().copied())
+    {
         let diff = f64::from(r) - f64::from(a);
         sum_squared += diff * diff;
         let abs = diff.abs();
@@ -29,7 +34,9 @@ pub fn compute_metrics(reference: &Image, actual: &Image) -> Metrics {
     let count = reference.pixels.len() as f64;
     let rmse = if count > 0.0 {
         (sum_squared / count).sqrt()
-    } else { 0.0 };
+    } else {
+        0.0
+    };
 
     Metrics { rmse, max_abs_diff }
 }
@@ -38,8 +45,11 @@ pub fn compute_metrics(reference: &Image, actual: &Image) -> Metrics {
 /// Returns None for identical images, where PSNR is infinite.
 #[must_use]
 pub fn psnr(rmse: f64) -> Option<f64> {
-    if rmse <= 0.0 { None }
-    else { Some(-20.0 * rmse.log10()) }
+    if rmse <= 0.0 {
+        None
+    } else {
+        Some(-20.0 * rmse.log10())
+    }
 }
 
 /// Index of the first NaN or infinite channel value, if any.

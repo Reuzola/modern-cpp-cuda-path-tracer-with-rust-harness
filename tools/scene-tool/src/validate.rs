@@ -110,7 +110,8 @@ mod tests {
                "materials": {"#,
         );
         let (dir, path) = scene_file(&json);
-        std::fs::write(dir.path().join("skin.png"), b"stand-in").expect("the fixture must be writable");
+        std::fs::write(dir.path().join("skin.png"), b"stand-in")
+            .expect("the fixture must be writable");
 
         let report = validate_scene_file(&path).expect("the fixture must validate");
 

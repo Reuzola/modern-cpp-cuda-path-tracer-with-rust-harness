@@ -213,9 +213,6 @@ mod tests {
         let mut report = Report::default();
         report.push(error("", "the document is not an object"));
 
-        assert!(
-            report.to_string().starts_with("  error: /: "),
-            "{report}"
-        );
+        assert!(report.to_string().starts_with("  error: /: "), "{report}");
     }
 }

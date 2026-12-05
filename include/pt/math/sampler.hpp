@@ -25,6 +25,13 @@ namespace pt {
     return hash;
 }
 
+// The seed of the index-th of the independent streams `key` stands for: lets several consumers draw from one
+// path's randomness, in whatever order they run, without any of them seeing another's draws.
+[[nodiscard]] constexpr std::uint64_t substream_seed(std::uint64_t key, std::uint64_t index) noexcept {
+    constexpr std::uint64_t golden_ratio = 0x9E3779B97F4A7C15ULL;
+    return hash_u64(hash_u64(key + golden_ratio) ^ index);
+}
+
 class Sampler { // PCG32
 public:
     explicit constexpr Sampler(std::uint64_t seed) noexcept : state_(seed) {}

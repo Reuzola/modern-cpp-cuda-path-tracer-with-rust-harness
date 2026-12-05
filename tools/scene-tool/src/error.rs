@@ -108,10 +108,7 @@ pub enum ToolError {
     },
 
     #[error("'{path}' is not a single benchmark run: {details}")]
-    MalformedRun {
-        path: PathBuf,
-        details: String,
-    },
+    MalformedRun { path: PathBuf, details: String },
 
     #[error("'{baseline}' and '{current}' cannot be compared:\n{details}")]
     Incomparable {

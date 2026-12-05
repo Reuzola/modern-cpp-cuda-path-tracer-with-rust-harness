@@ -33,8 +33,11 @@ public:
 
     [[nodiscard]] std::size_t size() const noexcept { return media_.size(); }
 
-    // The nearest scattering event inside ray_t, or nothing when every medium lets the ray through. Fills no
-    // record: a caller that bounded ray_t by the nearest surface fills whichever of the two wins.
+    // The nearest scattering event inside ray_t, or nothing when every medium lets the ray through. Takes one
+    // draw from `sampler` whenever there are media, crossed or not, and gives each medium a stream of its own
+    // seeded by that draw and its id: the answer is the nearest of the media's own answers, the lower id on a
+    // tie, and so does not depend on the order they are asked in. Fills no record: a caller that bounded ray_t
+    // by the nearest surface fills whichever of the two wins.
     [[nodiscard]] std::optional<MediumEvent> nearest_scattering(const Ray& r, const Interval& ray_t, Sampler& sampler) const;
 
     // Writes the record of an event nearest_scattering() returned for the same ray.

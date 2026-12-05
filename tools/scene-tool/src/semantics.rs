@@ -347,7 +347,7 @@ mod tests {
     use super::*;
     use crate::report::Severity;
     use crate::test_support::{
-        lit_scene, parse_scene, scenes_dir, shipped_scene_files, MINIMAL_SCENE,
+        MINIMAL_SCENE, lit_scene, parse_scene, scenes_dir, shipped_scene_files,
     };
     use tempfile::TempDir;
 

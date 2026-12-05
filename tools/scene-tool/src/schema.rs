@@ -55,7 +55,8 @@ mod tests {
     use crate::test_support::{MINIMAL_SCENE, shipped_scene_files};
 
     /// The one object in the minimal scene, replaced by fixtures that need a different primitive.
-    const SPHERE: &str = r#"{ "type": "sphere", "center": [0, 0, 0], "radius": 1, "material": "grey" }"#;
+    const SPHERE: &str =
+        r#"{ "type": "sphere", "center": [0, 0, 0], "radius": 1, "material": "grey" }"#;
 
     fn with_object(object: &str) -> String {
         MINIMAL_SCENE.replace(SPHERE, object)
@@ -83,7 +84,12 @@ mod tests {
             let text = std::fs::read_to_string(&path).expect("the scene must be readable");
             let found = diagnostics(&text);
 
-            assert!(found.is_empty(), "{}: {:?}", path.display(), locations(&found));
+            assert!(
+                found.is_empty(),
+                "{}: {:?}",
+                path.display(),
+                locations(&found)
+            );
         }
     }
 
@@ -92,7 +98,11 @@ mod tests {
         let found = diagnostics("{}");
 
         assert!(!found.is_empty());
-        assert!(found.iter().all(|d| d.location.is_empty()), "{:?}", locations(&found));
+        assert!(
+            found.iter().all(|d| d.location.is_empty()),
+            "{:?}",
+            locations(&found)
+        );
     }
 
     #[test]
@@ -132,7 +142,9 @@ mod tests {
     // matched branch does not name is unevaluated and therefore rejected.
     #[test]
     fn an_unknown_field_on_a_well_typed_object_is_rejected() {
-        let found = diagnostics(&MINIMAL_SCENE.replace(r#""radius": 1"#, r#""radius": 1, "colour": "red""#));
+        let found = diagnostics(
+            &MINIMAL_SCENE.replace(r#""radius": 1"#, r#""radius": 1, "colour": "red""#),
+        );
 
         assert_eq!(locations(&found), ["/objects/0"]);
     }
@@ -220,7 +232,9 @@ mod tests {
     // not something the loader should have to defend against at runtime.
     #[test]
     fn an_empty_mesh_filename_is_rejected() {
-        let found = diagnostics(&with_object(r#"{ "type": "mesh", "filename": "", "material": "grey" }"#));
+        let found = diagnostics(&with_object(
+            r#"{ "type": "mesh", "filename": "", "material": "grey" }"#,
+        ));
 
         assert_eq!(locations(&found), ["/objects/0/filename"]);
     }
