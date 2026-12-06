@@ -1,5 +1,6 @@
 #pragma once
 #include "pt/geometry/constant_medium.hpp"
+#include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/scalar.hpp"
 #include <cstddef>
@@ -20,14 +21,15 @@ struct MediumEvent {
 };
 
 // The scene's participating media, asked as one: which of them, if any, scatters a ray first within a
-// segment. Built once from every medium, in the order given; that order is each medium's id, and nothing
-// built later - an order of visits, a tree - may change it.
+// segment. Built once from every medium, in the order given; that order is each medium's id, and
+// the order media are visited in has no say in the answer.
 class Media {
 public:
     // No media: every query finds nothing.
     Media() = default;
 
-    explicit Media(std::vector<ConstantMedium> media) noexcept;
+    // Keeps every medium under its id; one whose boundary holds nothing can never scatter, and is never visited.
+    explicit Media(std::vector<ConstantMedium> media);
 
     [[nodiscard]] bool empty() const noexcept { return media_.empty(); }
 
@@ -45,6 +47,8 @@ public:
 
 private:
     std::vector<ConstantMedium> media_; // Indexed by id
+    std::vector<std::uint32_t> live_;   // Ids of the media whose boundary holds anything, ascending
+    std::vector<Aabb> boxes_;           // boxes_[k] bounds medium live_[k]
 };
 
 } // namespace pt

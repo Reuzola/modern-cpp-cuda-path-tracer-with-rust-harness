@@ -1,6 +1,7 @@
 #pragma once
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material_ref.hpp"
+#include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/scalar.hpp"
 #include <optional>
@@ -24,6 +25,12 @@ public:
 
     // Writes the record of a scattering event at t along r: a point with no surface, and the phase function.
     void fill(const Ray& r, Float t, HitRecord& rec) const noexcept;
+
+    // The box the boundary fits in: no ray is inside the volume anywhere outside it.
+    [[nodiscard]] Aabb bounding_box() const noexcept { return boundary_.bounding_box(); }
+
+    // Whether the boundary holds no surface at all, so that no ray is ever inside.
+    [[nodiscard]] bool empty() const noexcept { return boundary_.topology().nodes.empty(); }
 
 private:
     TopLevelBvh boundary_;

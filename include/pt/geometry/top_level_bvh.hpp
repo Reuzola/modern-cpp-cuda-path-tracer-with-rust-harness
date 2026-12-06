@@ -49,9 +49,11 @@ public:
     [[nodiscard]] bool intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out) const noexcept;
 
     // The crossings of r's line with the surfaces this tree holds, around r's origin. A tree that is one leaf,
-    // whose instances lead to trees that are each one leaf, is scanned in a single pass over the line. Any other
-    // is asked with closest-hit queries ahead of the origin, the reversed ray standing in for what lies behind;
-    // those look for past_ahead only when nothing lies behind, and for neither when nothing lies ahead.
+    // whose instances lead to trees that are each one leaf, is scanned in a single pass over the line with
+    // no box test of its own: the scan is exact without one, and a caller that asks often culls first - the
+    // media's tree tests each medium's own box. Any other is asked with closest-hit queries ahead of the origin,
+    // the reversed ray standing in for what lies behind; those look for past_ahead only when nothing lies behind,
+    // and for neither when nothing lies ahead.
     [[nodiscard]] LineCrossings crossings(const Ray& r) const noexcept;
 
     // Writes the record of a hit intersect() returned for the same ray. An instanced winner's ray is moved into

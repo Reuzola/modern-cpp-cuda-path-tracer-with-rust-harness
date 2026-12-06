@@ -324,7 +324,7 @@ TEST_CASE("a mesh boundary holds its medium where two faces meet behind the orig
     // vanishes. Sometimes neither reports it - the triangle test is not watertight, and which rays slip
     // through an edge depends on the scalar type and on FMA - and then no search could see the crossing.
     // Those rays are left out; the count of split reports keeps the case from passing on none.
-    const Point3 origins[] = {Point3(0.2_f, -0.3_f, 0.1_f), Point3(-0.45_f, 0.35_f, -0.6_f), Point3(0.7_f, 0.05_f, 0.33_f)};
+    const std::array<Point3, 3> origins = {Point3(0.2_f, -0.3_f, 0.1_f), Point3(-0.45_f, 0.35_f, -0.6_f), Point3(0.7_f, 0.05_f, 0.33_f)};
     int split_reports = 0;
 
     for (std::size_t o = 0; o < std::size(origins); ++o) {

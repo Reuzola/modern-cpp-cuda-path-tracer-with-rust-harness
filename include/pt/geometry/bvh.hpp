@@ -92,7 +92,7 @@ template <BvhLeafTest LeafTest>
     // The node test widens its bounds for distances ahead of the origin only: a query that reached
     // behind it could lose a box there.
     assert(ray_t.min >= 0);
-    std::span<const BvhNode> nodes = topology.nodes;
+    const std::span<const BvhNode> nodes = topology.nodes;
     if (nodes.empty()) return std::nullopt;
 
     // Divided once per query, not once per node. It must live here rather than in Ray: a bottom-level tree is

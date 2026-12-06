@@ -89,13 +89,6 @@ LineCrossings TopLevelBvh::crossings(const Ray& r) const noexcept {
     if (!scannable_) return crossings_by_query(r);
 
     const BvhNode& root = topology_.nodes[0];
-    const Vec3 inv_dir(1.0_f / r.direction().x(), 1.0_f / r.direction().y(), 1.0_f / r.direction().z());
-
-    // One box test first: a line that meets the box nowhere ahead of the origin has no crossing ahead, and
-    // what lies behind is then never asked for.
-    count_node_test();
-    if (!root.bbox.intersect(r.origin(), inv_dir, Interval(0.0_f, infinity))) return found;
-
     if (is_primitive_kind(root.kind)) {
         store_.crossings_in_leaf(root, r, found);
         return found;
