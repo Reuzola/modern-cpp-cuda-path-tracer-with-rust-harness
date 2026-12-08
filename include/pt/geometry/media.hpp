@@ -40,7 +40,11 @@ public:
     // seeded by that draw and its id: the answer is the nearest of the media's own answers, the lower id on a
     // tie, and so does not depend on the order they are asked in. Fills no record: a caller that bounded ray_t
     // by the nearest surface fills whichever of the two wins.
-    [[nodiscard]] std::optional<MediumEvent> nearest_scattering(const Ray& r, const Interval& ray_t, Sampler& sampler) const;
+    [[nodiscard]] std::optional<MediumEvent> nearest_scattering(const Ray& r, const Interval& ray_t, Sampler& sampler) const {
+        // A scene without media spends nothing on them: not the key, not even a call.
+        if (media_.empty()) return std::nullopt;
+        return walk(r, ray_t, sampler);
+    }
 
     // Writes the record of an event nearest_scattering() returned for the same ray.
     void fill(const MediumEvent& event, const Ray& r, HitRecord& rec) const noexcept;
@@ -49,6 +53,9 @@ private:
     std::vector<ConstantMedium> media_; // Indexed by id
     std::vector<std::uint32_t> live_;   // Ids of the media whose boundary holds anything, ascending
     std::vector<Aabb> boxes_;           // boxes_[k] bounds medium live_[k]
+
+    // The query once there are media. Out of line so that the test above is all a scene without them pays per segment.
+    [[nodiscard]] std::optional<MediumEvent> walk(const Ray& r, const Interval& ray_t, Sampler& sampler) const;
 };
 
 } // namespace pt

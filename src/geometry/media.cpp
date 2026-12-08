@@ -31,9 +31,13 @@ Media::Media(std::vector<ConstantMedium> media) : media_(std::move(media)) {
     }
 }
 
-std::optional<MediumEvent> Media::nearest_scattering(const Ray& r, const Interval& ray_t, Sampler& sampler) const {
-    // A scene without media spends nothing on them, not even the key.
-    if (media_.empty()) return std::nullopt;
+void Media::fill(const MediumEvent& event, const Ray& r, HitRecord& rec) const noexcept {
+    assert(event.medium < media_.size());
+    media_[event.medium].fill(r, event.t, rec);
+}
+
+std::optional<MediumEvent> Media::walk(const Ray& r, const Interval& ray_t, Sampler& sampler) const {
+    assert(!media_.empty());
 
     // One key per segment, drawn whether any medium lies on it or not: what each medium draws then depends on
     // the key and its id alone, never on which media were asked before it.
@@ -64,11 +68,6 @@ std::optional<MediumEvent> Media::nearest_scattering(const Ray& r, const Interva
     }
 
     return nearest;
-}
-
-void Media::fill(const MediumEvent& event, const Ray& r, HitRecord& rec) const noexcept {
-    assert(event.medium < media_.size());
-    media_[event.medium].fill(r, event.t, rec);
 }
 
 } // namespace pt
