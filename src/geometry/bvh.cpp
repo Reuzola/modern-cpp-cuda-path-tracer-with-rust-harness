@@ -15,7 +15,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -31,6 +33,9 @@ struct PrimitiveInfo {
     Point3 centroid;      // Binned by this, bounded by bbox - a primitive is never split
     PrimitiveKind kind{}; // Only compared: two kinds never share a leaf
 };
+
+// The build partition parks entries in raw storage and frees it without destroying them.
+static_assert(std::is_trivially_copyable_v<PrimitiveInfo> && std::is_trivially_destructible_v<PrimitiveInfo>);
 
 // Widest axis of a centroid bounds, and its size.
 struct AxisExtent {
@@ -135,32 +140,37 @@ struct SplitCandidate {
     return bins;
 }
 
-// Stable two-way partition through a scratch range of the same size: the left side is compacted in place,
-// the right side parked in scratch and copied back behind it. Same order as std::stable_partition, without
-// its per-call temporary buffer - an allocation and an element-by-element construction at every node.
+// Stable two-way partition: the left side is compacted in place, the right side parked in uninitialized
+// storage and copied back behind it. Same order as std::stable_partition, which also constructs every element
+// of its temporary buffer - work that costs more than the partition itself. No state outlives a call, so
+// subtrees partitioned concurrently share nothing; nothing between allocate and deallocate can throw.
 template <std::predicate<const PrimitiveInfo&> KeepLeft>
-[[nodiscard]] std::size_t stable_partition_into(std::span<PrimitiveInfo> prims, std::span<PrimitiveInfo> scratch, KeepLeft keep_left) {
-    assert(scratch.size() == prims.size());
+[[nodiscard]] std::size_t stable_partition_through_temporary(std::span<PrimitiveInfo> prims, KeepLeft keep_left) {
+    std::allocator<PrimitiveInfo> alloc;
+    PrimitiveInfo* const parked = alloc.allocate(prims.size());
+
     std::size_t left = 0;
     std::size_t right = 0;
-
     for (std::size_t i = 0; i < prims.size(); ++i) {
         const PrimitiveInfo entry = prims[i];
-        if (keep_left(entry))
+        if (keep_left(entry)) {
             prims[left++] = entry;
-        else
-            scratch[right++] = entry;
+        } else {
+            std::construct_at(parked + right, entry);
+            ++right;
+        }
     }
 
-    std::ranges::copy(scratch.first(right), prims.subspan(left).begin());
+    std::ranges::copy(std::span(parked, right), prims.subspan(left).begin());
+    alloc.deallocate(parked, prims.size());
     return left;
 }
 
 // Reorders a node's primitives so the left side comes first, and returns the size of that side.
 // Stable, not unstable: equal-distance hits are resolved by primitive order, so an
 // unstable reorder would silently change the image and break the golden set.
-[[nodiscard]] std::size_t partition_by_bin(std::span<PrimitiveInfo> prims, std::span<PrimitiveInfo> scratch, const BinMapping& mapping, int split_bin) {
-    return stable_partition_into(prims, scratch, [&](const PrimitiveInfo& entry) {
+[[nodiscard]] std::size_t partition_by_bin(std::span<PrimitiveInfo> prims, const BinMapping& mapping, int split_bin) {
+    return stable_partition_through_temporary(prims, [&](const PrimitiveInfo& entry) {
         return mapping.bin_of(entry.centroid) <= split_bin;
     });
 }
@@ -175,10 +185,10 @@ template <std::predicate<const PrimitiveInfo&> KeepLeft>
 
 // Moves the first entry's kind to the front and returns how many there are: a split along kinds, not
 // space. Stable for the reason partition_by_bin is. On a range of mixed kinds both sides are non-empty.
-[[nodiscard]] std::size_t partition_by_kind(std::span<PrimitiveInfo> prims, std::span<PrimitiveInfo> scratch) {
+[[nodiscard]] std::size_t partition_by_kind(std::span<PrimitiveInfo> prims) {
     assert(!prims.empty());
     const PrimitiveKind kind = prims.front().kind;
-    return stable_partition_into(prims, scratch, [kind](const PrimitiveInfo& p) {
+    return stable_partition_through_temporary(prims, [kind](const PrimitiveInfo& p) {
         return p.kind == kind;
     });
 }
@@ -201,8 +211,6 @@ public:
             const Aabb& box = primitive_bounds[i];
             info_.push_back(PrimitiveInfo{.index = i, .bbox = box, .centroid = box.centroid(), .kind = primitive_kinds[i]});
         }
-
-        scratch_.resize(info_.size());
 
         // 2N-1 is the node count with one primitive per leaf, so it upper-bounds any larger-leaf tree.
         if (!info_.empty()) nodes_.reserve(2 * info_.size() - 1);
@@ -228,19 +236,13 @@ public:
 private:
     BvhBuildSettings settings_;       // Clamped copy, never the caller's original
     std::vector<PrimitiveInfo> info_; // Permuted in place by the build
-    // One slot per entry of info_. A node partitions through the slots of its own range, so disjoint subtrees never share scratch.
-    std::vector<PrimitiveInfo> scratch_;
-    std::vector<BvhNode> nodes_; // Appended depth first; a node's slot precedes its children
+    std::vector<BvhNode> nodes_;      // Appended depth first; a node's slot precedes its children
     std::size_t leaf_count_{};
     int max_depth_{};
 
     // View of one node's build entries. The build only ever works on contiguous ranges of info_.
     [[nodiscard]] std::span<PrimitiveInfo> range(std::size_t first, std::size_t count) noexcept {
         return std::span(info_).subspan(first, count);
-    }
-
-    [[nodiscard]] std::span<PrimitiveInfo> scratch_range(std::size_t first, std::size_t count) noexcept {
-        return std::span(scratch_).subspan(first, count);
     }
 
     // Sweeps the bin_count - 1 boundaries between bins and returns the cheapest one.
@@ -380,9 +382,9 @@ private:
                         }
                         // The cost says stop, but a leaf may not mix kinds: one child per kind is the
                         // nearest the tree can come to that leaf.
-                        mid = partition_by_kind(prims, scratch_range(first, count));
+                        mid = partition_by_kind(prims);
                     } else {
-                        mid = partition_by_bin(prims, scratch_range(first, count), mapping, best.bin);
+                        mid = partition_by_bin(prims, mapping, best.bin);
                     }
                 }
             }
