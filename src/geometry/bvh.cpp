@@ -11,9 +11,9 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <limits>
 #include <span>
 #include <utility>
@@ -135,15 +135,34 @@ struct SplitCandidate {
     return bins;
 }
 
+// Stable two-way partition through a scratch range of the same size: the left side is compacted in place,
+// the right side parked in scratch and copied back behind it. Same order as std::stable_partition, without
+// its per-call temporary buffer - an allocation and an element-by-element construction at every node.
+template <std::predicate<const PrimitiveInfo&> KeepLeft>
+[[nodiscard]] std::size_t stable_partition_into(std::span<PrimitiveInfo> prims, std::span<PrimitiveInfo> scratch, KeepLeft keep_left) {
+    assert(scratch.size() == prims.size());
+    std::size_t left = 0;
+    std::size_t right = 0;
+
+    for (std::size_t i = 0; i < prims.size(); ++i) {
+        const PrimitiveInfo entry = prims[i];
+        if (keep_left(entry))
+            prims[left++] = entry;
+        else
+            scratch[right++] = entry;
+    }
+
+    std::ranges::copy(scratch.first(right), prims.subspan(left).begin());
+    return left;
+}
+
 // Reorders a node's primitives so the left side comes first, and returns the size of that side.
-// stable_partition, not partition: equal-distance hits are resolved by primitive order, so an
+// Stable, not unstable: equal-distance hits are resolved by primitive order, so an
 // unstable reorder would silently change the image and break the golden set.
-[[nodiscard]] std::size_t partition_by_bin(std::span<PrimitiveInfo> prims, const BinMapping& mapping, int split_bin) {
-    const auto split_point = std::stable_partition(prims.begin(), prims.end(), [&](const PrimitiveInfo& entry) {
+[[nodiscard]] std::size_t partition_by_bin(std::span<PrimitiveInfo> prims, std::span<PrimitiveInfo> scratch, const BinMapping& mapping, int split_bin) {
+    return stable_partition_into(prims, scratch, [&](const PrimitiveInfo& entry) {
         return mapping.bin_of(entry.centroid) <= split_bin;
     });
-
-    return static_cast<std::size_t>(std::distance(prims.begin(), split_point));
 }
 
 // Whether every entry shares the first one's kind: the only ranges a leaf may hold. Non-empty only.
@@ -156,15 +175,12 @@ struct SplitCandidate {
 
 // Moves the first entry's kind to the front and returns how many there are: a split along kinds, not
 // space. Stable for the reason partition_by_bin is. On a range of mixed kinds both sides are non-empty.
-[[nodiscard]] std::size_t partition_by_kind(std::span<PrimitiveInfo> prims) {
+[[nodiscard]] std::size_t partition_by_kind(std::span<PrimitiveInfo> prims, std::span<PrimitiveInfo> scratch) {
     assert(!prims.empty());
-
     const PrimitiveKind kind = prims.front().kind;
-    const auto mid = std::stable_partition(
-        prims.begin(), prims.end(),
-        [kind](const PrimitiveInfo& p) { return p.kind == kind; });
-
-    return static_cast<std::size_t>(std::distance(prims.begin(), mid));
+    return stable_partition_into(prims, scratch, [kind](const PrimitiveInfo& p) {
+        return p.kind == kind;
+    });
 }
 
 // Top-down BVH builder, one instance per tree. Recursion works in place on info_, narrowing to a contiguous [first, count)
@@ -185,6 +201,8 @@ public:
             const Aabb& box = primitive_bounds[i];
             info_.push_back(PrimitiveInfo{.index = i, .bbox = box, .centroid = box.centroid(), .kind = primitive_kinds[i]});
         }
+
+        scratch_.resize(info_.size());
 
         // 2N-1 is the node count with one primitive per leaf, so it upper-bounds any larger-leaf tree.
         if (!info_.empty()) nodes_.reserve(2 * info_.size() - 1);
@@ -210,13 +228,19 @@ public:
 private:
     BvhBuildSettings settings_;       // Clamped copy, never the caller's original
     std::vector<PrimitiveInfo> info_; // Permuted in place by the build
-    std::vector<BvhNode> nodes_;      // Appended depth first; a node's slot precedes its children
+    // One slot per entry of info_. A node partitions through the slots of its own range, so disjoint subtrees never share scratch.
+    std::vector<PrimitiveInfo> scratch_;
+    std::vector<BvhNode> nodes_; // Appended depth first; a node's slot precedes its children
     std::size_t leaf_count_{};
     int max_depth_{};
 
     // View of one node's build entries. The build only ever works on contiguous ranges of info_.
     [[nodiscard]] std::span<PrimitiveInfo> range(std::size_t first, std::size_t count) noexcept {
         return std::span(info_).subspan(first, count);
+    }
+
+    [[nodiscard]] std::span<PrimitiveInfo> scratch_range(std::size_t first, std::size_t count) noexcept {
+        return std::span(scratch_).subspan(first, count);
     }
 
     // Sweeps the bin_count - 1 boundaries between bins and returns the cheapest one.
@@ -356,9 +380,9 @@ private:
                         }
                         // The cost says stop, but a leaf may not mix kinds: one child per kind is the
                         // nearest the tree can come to that leaf.
-                        mid = partition_by_kind(prims);
+                        mid = partition_by_kind(prims, scratch_range(first, count));
                     } else {
-                        mid = partition_by_bin(prims, mapping, best.bin);
+                        mid = partition_by_bin(prims, scratch_range(first, count), mapping, best.bin);
                     }
                 }
             }
