@@ -93,8 +93,9 @@ Color Renderer::render_sample(int x, int y, int pass_index) const {
     Sampler sampler(sampler_seed(seed_, pixel_index, static_cast<std::uint64_t>(pass_index)));
     const Vec3 offset = sample_square_stratified(s_i, s_j, recip_sqrt_spp_, sampler);
 
-    // Built straight into the parameter: a prvalue argument is never copied. Copying a ray
-    // that was just written makes the loads that read it back wait for the stores to retire.
+    // Built straight into the parameter. The virtual call still passes the ray through memory, written in pieces
+    // narrower than the loads that copy it, so each call pays a blocked store forward: the cure is a vector layout
+    // those loads can forward from, not a change at this call site.
     return integrator_.radiance(camera_.generate_ray(x, y, offset, sampler), sampler);
 }
 
