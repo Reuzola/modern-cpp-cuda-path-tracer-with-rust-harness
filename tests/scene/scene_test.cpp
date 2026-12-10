@@ -181,10 +181,15 @@ TEST_CASE("media live beside the world, not inside it", "[scene]") {
 
     // Staged, like the world: the media are built from what was staged when build_bvh() runs.
     REQUIRE(scene.media().empty());
+    // Nor is the boundary built yet: no tree exists before build_bvh(), so a medium staged
+    // after it could not leave a tree in the stats without joining the media.
+    REQUIRE(scene.bvh_stats().bvh_count == 0);
 
     scene.build_bvh();
 
     REQUIRE(scene.media().size() == 1);
+    // The world is empty and records no tree; the boundary's is the only one.
+    REQUIRE(scene.bvh_stats().bvh_count == 1);
 
     // The boundary is not added to the world: a volume is not a surface, and the
     // integrator asks the media separately after its surface query. Adding

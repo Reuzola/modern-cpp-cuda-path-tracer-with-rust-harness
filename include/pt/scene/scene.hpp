@@ -2,7 +2,6 @@
 #include "pt/core/hittable.hpp"
 #include "pt/core/sampleable.hpp"
 #include "pt/geometry/bvh.hpp"
-#include "pt/geometry/constant_medium.hpp"
 #include "pt/geometry/media.hpp"
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/scene_graph.hpp"
@@ -105,8 +104,8 @@ public:
     // Builds the world and the media from everything staged. Once only: anything staged afterwards would join nothing.
     void build_bvh();
 
-    // Its boundary is flattened into a tree of its own at once and never
-    // joins the world; the medium joins the scene's media when build_bvh() builds them.
+    // Staged like an object: the boundary is flattened into a tree of its own
+    // when build_bvh() runs, and never joins the world.
     void add_medium(SceneNode boundary, Float density, MaterialRef phase_function);
 
     // Empty until build_bvh() has run, like the world.
@@ -118,6 +117,12 @@ public:
     [[nodiscard]] const MaterialStore& materials() const noexcept { return materials_; }
 
 private:
+    struct StagedMedium {
+        SceneNode boundary;
+        Float density{};
+        MaterialRef phase_function;
+    };
+
     // Order is critical: C++ destroys members in reverse. Arenas (owners) must outlive lists (non-owners).
     MaterialStore materials_;
     std::vector<std::unique_ptr<Mesh>> meshes_;
@@ -126,8 +131,8 @@ private:
     std::vector<SceneNode> roots_; // Objects waiting for build_bvh()
     TopLevelBvh world_;            // Empty until build_bvh(); reads meshes_ and the materials, never objects_
     bool built_{};
-    std::vector<ConstantMedium> staged_media_; // Media waiting for build_bvh(), in the order that becomes their ids
-    Media media_;                              // Empty until build_bvh()
+    std::vector<StagedMedium> staged_media_; // Media waiting for build_bvh(), in the order that becomes their ids
+    Media media_;                            // Empty until build_bvh()
     ImportanceTargets importance_targets_;
     BvhStats bvh_stats_{};
 };
