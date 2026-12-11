@@ -29,6 +29,8 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -441,6 +443,37 @@ SlotRange check_subtree(const pt::BvhBuildResult& build, std::span<const Aabb> b
     return range;
 }
 
+// Prices drawn independently of the boxes and kinds, spread over an order of magnitude so that a misplaced
+// price moves the tree and the reported cost rather than vanishing into a rounding difference.
+[[nodiscard]] std::vector<Float> random_costs(std::size_t count, std::uint64_t seed) {
+    Sampler sampler{pt::sampler_seed(seed, 5, 0)};
+
+    std::vector<Float> costs;
+    costs.reserve(count);
+    for (std::size_t i = 0; i < count; ++i)
+        costs.push_back(sampler.next_scalar(1.0_f, 20.0_f));
+    return costs;
+}
+
+// The SAH cost of the subtree at `index`, recomputed from the finished tree alone: a leaf is the summed price of
+// the slots it covers, an interior node the traversal step plus its children weighted by their share of its area.
+[[nodiscard]] Float recomputed_cost(const pt::BvhBuildResult& build, std::span<const Float> costs, Float traversal_cost,
+                                    std::uint32_t index) {
+    const pt::BvhNode& node = build.topology.nodes[index];
+    if (node.is_leaf()) {
+        Float sum{};
+        for (std::size_t slot = node.offset; slot < node.offset + node.count; ++slot)
+            sum += costs[build.primitive_order[slot]];
+        return sum;
+    }
+
+    const std::uint32_t left = index + 1;
+    const std::uint32_t right = node.offset;
+    const Float left_part = build.topology.nodes[left].bbox.surface_area() * recomputed_cost(build, costs, traversal_cost, left);
+    const Float right_part = build.topology.nodes[right].bbox.surface_area() * recomputed_cost(build, costs, traversal_cost, right);
+    return traversal_cost + (left_part + right_part) / node.bbox.surface_area();
+}
+
 constexpr int ray_count = 2000;
 
 } // namespace
@@ -451,12 +484,14 @@ TEST_CASE("a bvh answers exactly like a brute-force list", "[geometry][bvh]") {
     // the heaviest traversal, an oversized leaf size collapses the tree into a linear scan,
     // and the inverted cost ratio makes splitting look expensive so leaves form early.
     const BvhBuildSettings settings =
-        GENERATE(BvhBuildSettings{},                                                     // production defaults
-                 BvhBuildSettings{.max_leaf_size = 1},                                   // one primitive per leaf
-                 BvhBuildSettings{.bin_count = 2},                                       // lower clamp
-                 BvhBuildSettings{.bin_count = 32},                                      // upper clamp
-                 BvhBuildSettings{.max_leaf_size = 1 << 20},                             // clamped: cost alone decides
-                 BvhBuildSettings{.traversal_cost = 8.0_f, .intersection_cost = 1.0_f}); // inverted cost
+        GENERATE(BvhBuildSettings{},                         // production defaults
+                 BvhBuildSettings{.max_leaf_size = 1},       // one primitive per leaf
+                 BvhBuildSettings{.bin_count = 2},           // lower clamp
+                 BvhBuildSettings{.bin_count = 32},          // upper clamp
+                 BvhBuildSettings{.max_leaf_size = 1 << 20}, // clamped: cost alone decides
+                 BvhBuildSettings{
+                     .traversal_cost = 8.0_f,
+                     .intersection_cost = {.sphere = 1.0_f, .quad = 1.0_f, .triangle = 1.0_f, .instance = 1.0_f}}); // inverted cost
 
     TestScene scene;
     fill_sphere_cloud(scene, 200, 20260823);
@@ -855,12 +890,95 @@ TEST_CASE("a build over one kind labels every leaf with it", "[geometry][bvh]") 
     }
 }
 
+TEST_CASE("a tree reports the cost its own model expects of it", "[geometry][bvh][cost]") {
+    // Every way a range ends is covered: SAH leaves and splits, leaves of one primitive, leaves of several,
+    // splits along kinds, the halving below a spent depth budget, and a whole input made one leaf.
+    const BvhBuildSettings settings =
+        GENERATE(BvhBuildSettings{}, BvhBuildSettings{.max_leaf_size = 1}, BvhBuildSettings{.traversal_cost = 20.0_f, .max_leaf_size = 8},
+                 BvhBuildSettings{.depth_limit = 1}, BvhBuildSettings{.traversal_cost = 1.0e9_f, .max_leaf_size = 1 << 20});
+    const bool mixed = GENERATE(false, true);
+
+    const std::vector<Aabb> boxes = random_boxes(400, 4242);
+    const std::vector<pt::PrimitiveKind> kinds = mixed ? random_kinds(boxes.size(), 4243) : std::vector(boxes.size(), any_kind);
+    const std::vector<Float> costs = random_costs(boxes.size(), 4244);
+
+    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, kinds, costs, settings);
+    const Float expected = recomputed_cost(build, costs, settings.traversal_cost, 0);
+
+    // Relative rather than exact: both sides evaluate the same expressions in the same order, but a target with
+    // FMA may contract a product and a sum in one of them and not the other. Each contraction moves a node by
+    // under an ulp; over this tree's depth that stays far below 1e-4 even in float.
+    REQUIRE_THAT(static_cast<double>(build.topology.sah_cost), Catch::Matchers::WithinRel(static_cast<double>(expected), 1.0e-4));
+}
+
+TEST_CASE("prices, not counts, decide where a range splits", "[geometry][bvh][cost]") {
+    // Four unit cubes in a row along x, two units apart. A traversal step of 4 against prices of 1 makes one
+    // leaf of all four the cheapest tree: every split costs at least 4 + 56/30. Priced at 100, the last cube is
+    // worth isolating: splitting it off costs 4 + (22*3 + 6*100)/30 = 26.2 against 103 for the leaf, and the
+    // three cheap cubes stay together, since a leaf of them (3) beats any split of them (at least 4).
+    std::vector<Aabb> boxes;
+    for (int i = 0; i < 4; ++i) {
+        const Float x = 2.0_f * static_cast<Float>(i);
+        boxes.emplace_back(Point3(x, 0.0_f, 0.0_f), Point3(x + 1.0_f, 1.0_f, 1.0_f));
+    }
+    const std::vector kinds(boxes.size(), any_kind);
+    const BvhBuildSettings settings{.traversal_cost = 4.0_f, .max_leaf_size = 1 << 20};
+
+    SECTION("uniform prices keep every cube in one leaf") {
+        const std::vector costs(boxes.size(), 1.0_f);
+        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, kinds, costs, settings);
+
+        REQUIRE(build.topology.nodes.size() == 1);
+        REQUIRE(build.topology.sah_cost == 4.0_f);
+    }
+
+    SECTION("one expensive cube is split off on its own") {
+        const std::vector costs{1.0_f, 1.0_f, 1.0_f, 100.0_f};
+        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, kinds, costs, settings);
+        const std::vector<pt::BvhNode>& nodes = build.topology.nodes;
+
+        REQUIRE(nodes.size() == 3);
+        REQUIRE((nodes[1].is_leaf() && nodes[1].count == 3));
+        REQUIRE((nodes[2].is_leaf() && nodes[2].count == 1));
+        REQUIRE(build.primitive_order[nodes[2].offset] == 3);
+    }
+}
+
+TEST_CASE("pricing by kind is the general build with each primitive priced from the table", "[geometry][bvh][cost]") {
+    // Four distinct prices, so a lookup that answered for the wrong kind could not hide behind an equal one.
+    constexpr pt::PrimitiveCosts table{.sphere = 1.0_f, .quad = 2.0_f, .triangle = 3.0_f, .instance = 40.0_f};
+    static_assert(table.of(pt::PrimitiveKind::sphere) == 1.0_f);
+    static_assert(table.of(pt::PrimitiveKind::quad) == 2.0_f);
+    static_assert(table.of(pt::PrimitiveKind::triangle) == 3.0_f);
+    static_assert(table.of(pt::PrimitiveKind::instance) == 40.0_f);
+
+    const std::vector<Aabb> boxes = random_boxes(300, 7070);
+    const std::vector<pt::PrimitiveKind> kinds = random_kinds(boxes.size(), 7071);
+    const BvhBuildSettings settings{.traversal_cost = 4.0_f, .intersection_cost = table, .max_leaf_size = 8};
+
+    std::vector<Float> costs;
+    costs.reserve(kinds.size());
+    for (const pt::PrimitiveKind kind : kinds)
+        costs.push_back(table.of(kind));
+
+    const pt::BvhBuildResult by_table = pt::build_bvh_topology(boxes, kinds, settings);
+    const pt::BvhBuildResult by_price = pt::build_bvh_topology(boxes, kinds, costs, settings);
+
+    REQUIRE(by_table.primitive_order == by_price.primitive_order);
+    REQUIRE(by_table.topology.sah_cost == by_price.topology.sah_cost);
+    REQUIRE(by_table.topology.nodes.size() == by_price.topology.nodes.size());
+    for (std::size_t i = 0; i < by_price.topology.nodes.size(); ++i) {
+        if (!same_node(by_table.topology.nodes[i], by_price.topology.nodes[i])) FAIL("trees first differ at node " << i);
+    }
+}
+
 TEST_CASE("an empty input builds an empty topology", "[geometry][bvh]") {
     const pt::BvhBuildResult build = pt::build_bvh_topology(std::span<const Aabb>{}, any_kind);
 
     REQUIRE(build.topology.nodes.empty());
     REQUIRE(build.topology.leaf_count == 0);
     REQUIRE(build.topology.max_depth == 0);
+    REQUIRE(build.topology.sah_cost == 0.0_f);
     REQUIRE(build.primitive_order.empty());
 }
 

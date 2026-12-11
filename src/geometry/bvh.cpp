@@ -31,6 +31,7 @@ struct PrimitiveInfo {
     std::uint32_t index{};
     Aabb bbox;
     Point3 centroid;      // Binned by this, bounded by bbox - a primitive is never split
+    Float cost{};         // What testing it costs: a leaf costs the sum over what it holds
     PrimitiveKind kind{}; // Only compared: two kinds never share a leaf
 };
 
@@ -91,6 +92,7 @@ struct BinMapping {
 struct Bin {
     Aabb bounds;
     int count{};
+    Float cost{}; // Summed price; count only tells an empty side from a full one
 };
 
 // Compile-time cap on bin_count. The bins live in a std::array so a node's split evaluation
@@ -110,13 +112,20 @@ struct SplitCandidate {
     [[nodiscard]] constexpr bool is_valid() const noexcept { return bin >= 0; }
 };
 
-// Union of primitive bounds. Fixed iteration order, so the result is reproducible run to run.
-[[nodiscard]] Aabb bounds_of(std::span<const PrimitiveInfo> prims) {
+// A node's range as the SAH sees it: the box around it, and what one leaf holding all of it would cost.
+// One pass for both, in a fixed order, so the result is reproducible run to run.
+struct RangeSummary {
     Aabb bbox;
+    Float cost{};
+};
+
+[[nodiscard]] RangeSummary summarize(std::span<const PrimitiveInfo> prims) {
+    RangeSummary summary{};
     for (const PrimitiveInfo& prim : prims) {
-        bbox = Aabb(bbox, prim.bbox);
+        summary.bbox = Aabb(summary.bbox, prim.bbox);
+        summary.cost += prim.cost;
     }
-    return bbox;
+    return summary;
 }
 
 [[nodiscard]] CentroidBounds centroid_bounds_of(std::span<const PrimitiveInfo> prims) {
@@ -135,6 +144,7 @@ struct SplitCandidate {
     for (const PrimitiveInfo& prim : prims) {
         Bin& bin = bins[static_cast<std::size_t>(mapping.bin_of(prim.centroid))];
         ++bin.count;
+        bin.cost += prim.cost;
         bin.bounds = Aabb(bin.bounds, prim.bbox);
     }
     return bins;
@@ -198,9 +208,11 @@ template <std::predicate<const PrimitiveInfo&> KeepLeft>
 // A separate type keeps this state out of the finished topology and the public header.
 class BvhBuilder {
 public:
-    BvhBuilder(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds, const BvhBuildSettings& settings) : settings_(settings) {
+    BvhBuilder(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds,
+               std::span<const Float> primitive_costs, const BvhBuildSettings& settings) : settings_(settings) {
         assert(primitive_bounds.size() <= std::numeric_limits<std::uint32_t>::max());
         assert(primitive_kinds.size() == primitive_bounds.size());
+        assert(primitive_costs.size() == primitive_bounds.size());
 
         settings_.bin_count = std::clamp(settings_.bin_count, 2, max_bin_count);
         settings_.max_leaf_size = std::clamp(settings_.max_leaf_size, 1, max_leaf_size_limit);
@@ -209,7 +221,7 @@ public:
         info_.reserve(primitive_bounds.size());
         for (std::uint32_t i = 0; i < primitive_bounds.size(); ++i) {
             const Aabb& box = primitive_bounds[i];
-            info_.push_back(PrimitiveInfo{.index = i, .bbox = box, .centroid = box.centroid(), .kind = primitive_kinds[i]});
+            info_.push_back(PrimitiveInfo{.index = i, .bbox = box, .centroid = box.centroid(), .cost = primitive_costs[i], .kind = primitive_kinds[i]});
         }
 
         // 2N-1 is the node count with one primitive per leaf, so it upper-bounds any larger-leaf tree.
@@ -220,7 +232,7 @@ public:
     [[nodiscard]] BvhBuildResult build() && {
         if (info_.empty()) return {};
 
-        build_recursive(0, info_.size(), 0);
+        const BuiltSubtree root = build_recursive(0, info_.size(), 0);
 
         std::vector<std::uint32_t> order;
         order.reserve(info_.size());
@@ -229,7 +241,7 @@ public:
         }
 
         return BvhBuildResult{
-            .topology = {.nodes = std::move(nodes_), .leaf_count = leaf_count_, .max_depth = max_depth_},
+            .topology = {.nodes = std::move(nodes_), .leaf_count = leaf_count_, .max_depth = max_depth_, .sah_cost = root.cost},
             .primitive_order = std::move(order)};
     }
 
@@ -240,19 +252,26 @@ private:
     std::size_t leaf_count_{};
     int max_depth_{};
 
+    // A finished subtree as its parent needs it: where its root landed and the SAH cost the model expects of it.
+    struct BuiltSubtree {
+        std::uint32_t index{};
+        Float cost{};
+    };
+
     // View of one node's build entries. The build only ever works on contiguous ranges of info_.
     [[nodiscard]] std::span<PrimitiveInfo> range(std::size_t first, std::size_t count) noexcept {
         return std::span(info_).subspan(first, count);
     }
 
     // Sweeps the bin_count - 1 boundaries between bins and returns the cheapest one.
-    // SAH cost of a split: traversal + (A_left * N_left + A_right * N_right) / A_node * intersection.
+    // SAH cost of a split: traversal + (A_left * C_left + A_right * C_right) / A_node, where C is a side's summed price.
     // The division by A_node is a constant factor across candidates, but it is what puts the result on
-    // the same scale as a leaf's count * intersection_cost, which build_recursive compares against.
+    // the same scale as a leaf's summed price, which build_recursive compares against.
     [[nodiscard]] SplitCandidate best_split(const std::array<Bin, max_bin_count>& bins, Float node_area) const {
         // Prefix scan results: entry j covers bins [0..j], the left side of boundary j.
         std::array<Float, max_bin_count> left_area{};
         std::array<int, max_bin_count> left_count{};
+        std::array<Float, max_bin_count> left_cost{};
 
         // bin_count is clamped to >= 2, so both loops below run at least once.
         const std::size_t bins_used = static_cast<std::size_t>(settings_.bin_count);
@@ -261,9 +280,12 @@ private:
         // past it would leave the right side empty.
         Aabb acc;
         int n{};
+        Float cost_acc{};
         for (std::size_t i = 0; i + 1 < bins_used; ++i) {
             acc = Aabb(acc, bins[i].bounds);
             n += bins[i].count;
+            cost_acc += bins[i].cost;
+            left_cost[i] = cost_acc;
             left_area[i] = acc.surface_area();
             left_count[i] = n;
         }
@@ -272,17 +294,18 @@ private:
         // accumulated in the same walk, which is why this direction cannot be merged into the loop above.
         acc = Aabb();
         n = 0;
+        Float right_cost{};
         SplitCandidate best{};
         for (std::size_t i = bins_used - 1; i > 0; --i) {
             acc = Aabb(acc, bins[i].bounds);
             n += bins[i].count;
+            right_cost += bins[i].cost;
 
             // Empty sides are skipped, so a candidate that survives always splits the node in two.
             if (left_count[i - 1] != 0 && n != 0) {
-                const Float left_contrib = left_area[i - 1] * static_cast<Float>(left_count[i - 1]);
-                const Float right_contrib = acc.surface_area() * static_cast<Float>(n);
-                const Float cost =
-                    settings_.traversal_cost + (left_contrib + right_contrib) * settings_.intersection_cost / node_area;
+                const Float left_contrib = left_area[i - 1] * left_cost[i - 1];
+                const Float right_contrib = acc.surface_area() * right_cost;
+                const Float cost = settings_.traversal_cost + (left_contrib + right_contrib) / node_area;
 
                 if (cost < best.cost) {
                     best.cost = cost;
@@ -313,11 +336,11 @@ private:
         nodes_[index].offset = right_child;
     }
 
-    // A leaf costs one intersection test per primitive, with no traversal step - the same scale
+    // A leaf costs the summed price of what it holds, with no traversal step - the scale
     // best_split() reports on. The size cap is checked first: past it, a leaf is not representable.
-    [[nodiscard]] bool leaf_is_cheaper(std::size_t count, Float split_cost) const noexcept {
+    [[nodiscard]] bool leaf_is_cheaper(std::size_t count, Float leaf_cost, Float split_cost) const noexcept {
         if (count > static_cast<std::size_t>(settings_.max_leaf_size)) return false;
-        return static_cast<Float>(count) * settings_.intersection_cost <= split_cost;
+        return leaf_cost <= split_cost;
     }
 
     // Halving a range of `count` reaches single primitives in bit_width(count - 1) levels. Once the depth
@@ -328,8 +351,8 @@ private:
         return depth + levels >= settings_.depth_limit;
     }
 
-    // Builds the subtree for info_[first, first + count) and returns its node index.
-    std::uint32_t build_recursive(std::size_t first, std::size_t count, int depth) {
+    // Builds the subtree for info_[first, first + count) and returns where it landed and what it costs.
+    BuiltSubtree build_recursive(std::size_t first, std::size_t count, int depth) {
         // The slot is reserved before recursing, so depth-first order puts the left child at index + 1.
         const std::uint32_t index = static_cast<std::uint32_t>(nodes_.size());
         nodes_.emplace_back();
@@ -337,14 +360,14 @@ private:
 
         // info_ is never resized during the build, so spans into it stay valid across the recursion.
         const std::span<PrimitiveInfo> prims = range(first, count);
-        const Aabb bbox = bounds_of(prims);
+        const RangeSummary summary = summarize(prims);
 
         // Read before any reordering below, which never changes the set of kinds in the range.
         const bool single_kind = is_single_kind(prims);
 
         if (count <= 1) {
-            make_leaf(index, bbox, first, count);
-            return index;
+            make_leaf(index, summary.bbox, first, count);
+            return {.index = index, .cost = summary.cost};
         }
 
         std::size_t mid{};
@@ -352,15 +375,15 @@ private:
         // without consulting the SAH. Halving ends in single primitives, which are always of one kind.
         if (depth_budget_spent(depth, count)) {
             if (count <= static_cast<std::size_t>(settings_.max_leaf_size) && single_kind) {
-                make_leaf(index, bbox, first, count);
-                return index;
+                make_leaf(index, summary.bbox, first, count);
+                return {.index = index, .cost = summary.cost};
             }
         } else {
             // Split on the widest axis of the centroid bounds: the axis where the primitives are most
             // spread out is the one where separating them buys the most.
             const CentroidBounds cb = centroid_bounds_of(prims);
             const auto [axis, extent] = cb.widest_axis();
-            const Float node_area = bbox.surface_area();
+            const Float node_area = summary.bbox.surface_area();
 
             // A zero extent means every centroid coincides, a zero area means the box is degenerate.
             // Neither can be binned, and the area is the SAH's denominator.
@@ -375,10 +398,10 @@ private:
 
                 if (best.is_valid()) {
                     // Stopping is a cost decision, not just a size one: max_leaf_size only bounds it.
-                    if (leaf_is_cheaper(count, best.cost)) {
+                    if (leaf_is_cheaper(count, summary.cost, best.cost)) {
                         if (single_kind) {
-                            make_leaf(index, bbox, first, count);
-                            return index;
+                            make_leaf(index, summary.bbox, first, count);
+                            return {.index = index, .cost = summary.cost};
                         }
                         // The cost says stop, but a leaf may not mix kinds: one child per kind is the
                         // nearest the tree can come to that leaf.
@@ -397,11 +420,19 @@ private:
         // Halving needs bit_width(count - 1) levels, which keeps the recursion finite and the depth inside its budget.
         if (mid == 0 || mid == count) mid = count / 2;
 
-        build_recursive(first, mid, depth + 1); // Lands at index + 1
-        const std::uint32_t right = build_recursive(first + mid, count - mid, depth + 1);
+        const BuiltSubtree left = build_recursive(first, mid, depth + 1); // Lands at index + 1
+        const BuiltSubtree right = build_recursive(first + mid, count - mid, depth + 1);
+        assert(left.index == index + 1);
 
-        make_interior(index, bbox, right);
-        return index;
+        make_interior(index, summary.bbox, right.index);
+
+        // The SAH formula again, now over the children as built rather than as binned: what a ray entering this
+        // node is expected to pay. Every box is padded to a positive extent, so no node divides by zero area.
+        const Float node_area = summary.bbox.surface_area();
+        assert(node_area > 0);
+        const Float left_part = nodes_[left.index].bbox.surface_area() * left.cost;
+        const Float right_part = nodes_[right.index].bbox.surface_area() * right.cost;
+        return {.index = index, .cost = settings_.traversal_cost + (left_part + right_part) / node_area};
     }
 };
 
@@ -415,13 +446,26 @@ void BvhStats::record(const BvhTopology& topology, std::chrono::nanoseconds time
     max_depth = std::max(max_depth, topology.max_depth);
 }
 
-BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds, const BvhBuildSettings& settings) {
-    BvhBuildResult result = BvhBuilder(primitive_bounds, primitive_kinds, settings).build();
+BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds,
+                                  std::span<const Float> primitive_costs, const BvhBuildSettings& settings) {
+    BvhBuildResult result = BvhBuilder(primitive_bounds, primitive_kinds, primitive_costs, settings).build();
 
     // The builder caps the depth at bvh_max_depth, the traversal stack's capacity.
     // Checked because a cap that slipped by one level would overflow that stack silently.
     assert(result.topology.max_depth <= bvh_max_depth);
     return result;
+}
+
+BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds,
+                                  const BvhBuildSettings& settings) {
+    // One price per primitive keeps a single build path; the cost is a scalar per primitive while it runs.
+    std::vector<Float> costs;
+    costs.reserve(primitive_kinds.size());
+
+    for (const PrimitiveKind kind : primitive_kinds) {
+        costs.push_back(settings.intersection_cost.of(kind));
+    }
+    return build_bvh_topology(primitive_bounds, primitive_kinds, costs, settings);
 }
 
 BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, PrimitiveKind kind, const BvhBuildSettings& settings) {

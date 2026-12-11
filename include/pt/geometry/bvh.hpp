@@ -7,6 +7,7 @@
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
 #include "pt/util/stats.hpp"
+#include "pt/util/unreachable.hpp"
 #include <array>
 #include <cassert>
 #include <chrono>
@@ -39,11 +40,34 @@ static_assert(std::is_trivially_default_constructible_v<TraversalEntry>);
 // most one deferred child per level, and the builder never exceeds it, so no input can overflow it.
 inline constexpr int bvh_max_depth = 64;
 
-// Binned SAH build parameters (cost ratio determines tree shape).
+// What testing one primitive of each kind costs, in the units of traversal_cost. An instance's figure is
+// the toll for entering it - moving the ray into its space - and leaves out the tree behind it.
+struct PrimitiveCosts {
+    Float sphere{8.0_f};
+    Float quad{8.0_f};
+    Float triangle{8.0_f};
+    Float instance{8.0_f};
+
+    [[nodiscard]] constexpr Float of(PrimitiveKind kind) const noexcept {
+        switch (kind) {
+        case PrimitiveKind::sphere:
+            return sphere;
+        case PrimitiveKind::quad:
+            return quad;
+        case PrimitiveKind::triangle:
+            return triangle;
+        case PrimitiveKind::instance:
+            return instance;
+        }
+        unreachable();
+    }
+};
+
+// Binned SAH build parameters. The costs decide the tree's shape; the integer fields bound it.
 // Integer fields are clamped: bin_count in [2, 32], max_leaf_size in [1, 65535], depth_limit in [1, bvh_max_depth].
 struct BvhBuildSettings {
     Float traversal_cost{1.0_f};
-    Float intersection_cost{8.0_f};
+    PrimitiveCosts intersection_cost{}; // The table a level prices its primitives by; the topology build reads only the prices it is handed
     int bin_count{12};
     int max_leaf_size{4};
 
@@ -58,6 +82,7 @@ struct BvhTopology {
     std::vector<BvhNode> nodes; // Depth first; nodes[0] is the root when non-empty
     std::size_t leaf_count{};
     int max_depth{};
+    Float sah_cost{}; // What the model expects a ray entering the root to pay below its box test; 0 when empty
 };
 
 // Scene-wide BVH statistics accumulated across all meshes, groups, and root trees.
@@ -168,11 +193,16 @@ template <BvhLeafTest LeafTest>
     }
 }
 
-/// Builds a binned SAH tree over primitives known by their bounds and kind: entry i of both spans is
-/// primitive i. No leaf mixes kinds, and each leaf records the one it holds. Kinds are labels here, only
-/// ever compared. The result names no primitive type; the caller lays its primitives out in primitive_order.
-[[nodiscard]] BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds,
-                                                std::span<const PrimitiveKind> primitive_kinds, const BvhBuildSettings& settings = {});
+/// Builds a binned SAH tree over primitives known by their bounds, kind and price: entry i of every span is
+/// primitive i, and primitive_costs[i] is what testing it costs. No leaf mixes kinds, and each records the one
+/// it holds. Kinds are labels here, only ever compared, and nothing is priced by kind: the caller does that.
+/// The result names no primitive type; the caller lays its primitives out in primitive_order.
+[[nodiscard]] BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds,
+                                                std::span<const Float> primitive_costs, const BvhBuildSettings& settings = {});
+
+/// The same build with every primitive priced by its kind, from settings.intersection_cost.
+[[nodiscard]] BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds,
+                                                const BvhBuildSettings& settings = {});
 
 /// The same build over primitives that are all of one kind.
 [[nodiscard]] BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, PrimitiveKind kind,
