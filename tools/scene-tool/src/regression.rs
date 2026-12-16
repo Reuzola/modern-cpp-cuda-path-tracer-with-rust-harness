@@ -563,6 +563,28 @@ mod tests {
         assert_eq!(pairs(&baseline, &current).len(), 1);
     }
 
+    // An A/B run of build settings is what the comparison is for, as two revisions are. Both
+    // passes change, as they do when the same arguments reach both builds.
+    #[test]
+    fn different_bvh_settings_are_not_a_violation() {
+        let changed = |json: &str| json.replace(r#""max_leaf_size":4"#, r#""max_leaf_size":8"#);
+        assert_ne!(
+            changed(TIMING_RECORD),
+            TIMING_RECORD,
+            "the fixture must carry the setting to change"
+        );
+
+        let baseline_records = [record(TIMING_RECORD), record(STATS_RECORD)];
+        let current_records = [
+            record(&changed(TIMING_RECORD)),
+            record(&changed(STATS_RECORD)),
+        ];
+        let baseline = run(&baseline_records);
+        let current = run(&current_records);
+
+        assert_eq!(pairs(&baseline, &current).len(), 1);
+    }
+
     // Measured rather than assumed: the counters reproduce bit for bit on a
     // second x86_64 machine, so the model a run was taken on says nothing about
     // whether two runs can be compared.

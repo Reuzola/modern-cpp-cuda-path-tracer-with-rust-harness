@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 2,
+      "const": 3,
       "description": "Bumped on any change to the record's shape or to the meaning of a field, additive or not. A consumer requires an exact match rather than tolerating unknown or missing fields."
     },
     "scene": {
@@ -164,7 +164,7 @@
     "bvh": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["trees", "nodes", "leaves", "max_depth", "build_ms"],
+      "required": ["trees", "nodes", "leaves", "max_depth", "build_ms", "sah_cost", "settings"],
       "properties": {
         "trees": {
           "type": "integer",
@@ -178,17 +178,47 @@
           "minimum": 0,
           "description": "Longest root-to-node path over all trees. A single-node tree has depth 0."
         },
-        "build_ms": { "type": "number", "minimum": 0, "description": "Total construction time over all trees." }
+        "build_ms": { "type": "number", "minimum": 0, "description": "Total construction time over all trees." },
+        "sah_cost": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The world tree's expected cost per ray entering its root, under its own prices. Comparable only between runs built with the same settings. Media trees are not included."
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["traversal_cost", "intersection_cost", "bin_count", "max_leaf_size", "depth_limit"],
+          "description": "What every tree was built with. Not part of what makes two runs comparable: telling two settings apart is what an A/B run is for.",
+          "properties": {
+            "traversal_cost": { "type": "number", "exclusiveMinimum": 0, "description": "SAH price of visiting an interior node." },
+            "intersection_cost": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["sphere", "quad", "triangle", "instance"],
+              "description": "SAH price of testing one primitive of each kind. An instance's covers entering it, not the tree behind it.",
+              "properties": {
+                "sphere": { "type": "number", "exclusiveMinimum": 0 },
+                "quad": { "type": "number", "exclusiveMinimum": 0 },
+                "triangle": { "type": "number", "exclusiveMinimum": 0 },
+                "instance": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            },
+            "bin_count": { "type": "integer", "minimum": 2, "description": "Bins a split is chosen from." },
+            "max_leaf_size": { "type": "integer", "minimum": 1, "description": "Most primitives a leaf may hold." },
+            "depth_limit": { "type": "integer", "minimum": 1, "description": "Deepest node the builder may make; below it ranges are halved." }
+          }
+        }
       }
     },
     "traversal": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["node_tests", "leaf_tests", "ray_queries"],
+      "required": ["node_tests", "leaf_tests", "instance_entries", "ray_queries"],
       "description": "Null unless build.stats_enabled is true. Counters and a timing from this record's own build are never both trustworthy.",
       "properties": {
         "node_tests": { "type": "integer", "minimum": 0, "description": "Bounding box tests. Both children are tested before descending, leaves included." },
-        "leaf_tests": { "type": "integer", "minimum": 0, "description": "Intersection tests on the primitives in BVH leaves, at every level, plus one for each instance a ray is moved into." },
+        "leaf_tests": { "type": "integer", "minimum": 0, "description": "Intersection tests on the primitives in BVH leaves, at every level." },
+        "instance_entries": { "type": "integer", "minimum": 0, "description": "Rays moved into an instance's space to walk its tree, one per instance tested." },
         "ray_queries": { "type": "integer", "minimum": 0, "description": "Top-level hit() calls: primary rays plus every bounce." }
       }
     }

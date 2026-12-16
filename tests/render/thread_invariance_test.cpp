@@ -142,6 +142,7 @@ struct RenderOutcome {
 void require_same_counts(const pt::TraversalStats& actual, const pt::TraversalStats& expected) {
     REQUIRE(actual.node_tests == expected.node_tests);
     REQUIRE(actual.leaf_tests == expected.leaf_tests);
+    REQUIRE(actual.instance_entries == expected.instance_entries);
     REQUIRE(actual.ray_queries == expected.ray_queries);
 }
 

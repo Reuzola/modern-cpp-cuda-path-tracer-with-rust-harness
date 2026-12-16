@@ -1,4 +1,5 @@
 #pragma once
+#include "pt/geometry/bvh.hpp"
 #include "pt/io/image_format.hpp"
 #include "pt/util/log.hpp"
 #include <cstdint>
@@ -23,6 +24,7 @@ struct CliOptions { // CLI options with default values
     bool benchmark{false};
     std::optional<int> threads; // Unset: hardware default. -1: all but one.
     int bench_runs{3};
+    BvhBuildSettings bvh{}; // Engine defaults; each --bvh-* flag overrides one field
 };
 
 [[nodiscard]] std::variant<CliOptions, int> parse_command_line(int argc, char** argv);

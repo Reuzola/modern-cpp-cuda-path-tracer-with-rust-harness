@@ -20,7 +20,10 @@
 # machine, so that pass is the only one a shared host can produce a meaningful
 # record from.
 #
-# Usage: scripts/run-benchmarks.sh [--stats-only] [--threads N] [output]
+# Arguments after -- reach the renderer unchanged, on both passes: the way to
+# measure one build setting against another with the same two binaries.
+#
+# Usage: scripts/run-benchmarks.sh [--stats-only] [--threads N] [output] [-- renderer-args...]
 
 set -euo pipefail
 
@@ -42,6 +45,9 @@ threads=""
 # can be concatenated with an older one and still be parsed.
 output=""
 
+# Everything after --, passed through verbatim. The renderer validates it.
+renderer_args=()
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
     --stats-only)
@@ -53,6 +59,11 @@ while [[ $# -gt 0 ]]; do
         [[ $# -ge 2 ]] || { echo "error: --threads needs a value" >&2; exit 1; }
         threads="$2"
         shift 2
+        ;;
+    --)
+        shift
+        renderer_args=("$@")
+        break
         ;;
     -h | --help)
         sed -n '2,/^$/s/^# \?//p' "${BASH_SOURCE[0]}"
@@ -126,7 +137,7 @@ while read -r scene width height spp; do
     name=$(basename "${scene}" .json)
 
     # Shared arguments. An array, not a string: every element stays one argument.
-    args=(--width "${width}" --height "${height}" --spp "${spp}" --log-level warning "${thread_args[@]}")
+    args=(--width "${width}" --height "${height}" --spp "${spp}" --log-level warning "${thread_args[@]}" "${renderer_args[@]}")
 
     # Timing pass. stdout carries the record, stderr carries diagnostics, so the
     # redirection needs no filtering.

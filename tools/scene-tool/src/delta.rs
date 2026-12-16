@@ -134,13 +134,18 @@ fn tests_per_ray(record: Option<&Record>) -> Option<f64> {
         return None;
     }
 
-    let total_tests = traversal.node_tests + traversal.leaf_tests;
+    // Every test the traversal paid for: boxes, primitives, and the instances it moved into.
+    let total_tests = traversal.node_tests + traversal.leaf_tests + traversal.instance_entries;
     Some(total_tests as f64 / traversal.ray_queries as f64)
 }
 
 fn ray_queries(record: Option<&Record>) -> Option<f64> {
     let traversal = record?.traversal.as_ref()?;
     Some(traversal.ray_queries as f64)
+}
+
+fn sah_cost(record: Option<&Record>) -> Option<f64> {
+    Some(record?.bvh.sah_cost)
 }
 
 #[derive(Debug)]
@@ -200,6 +205,16 @@ pub fn scene_deltas(pair: &ScenePair, threshold: f64) -> SceneDeltas {
             "ray queries",
             ray_queries(sb),
             ray_queries(sc),
+            Direction::LowerIsBetter,
+            0.0,
+            threshold,
+        ),
+        // From the instrumented pass, so a counters-only comparison carries it: deterministic like the
+        // counters. Read as a gain or a regression only between runs built with the same prices.
+        metric(
+            "SAH cost",
+            sah_cost(sb),
+            sah_cost(sc),
             Direction::LowerIsBetter,
             0.0,
             threshold,
@@ -481,6 +496,7 @@ mod tests {
                 "BVH build (ms)",
                 "tests/ray",
                 "ray queries",
+                "SAH cost",
             ]
         );
         assert_eq!(deltas.scene, "cornell_box");
@@ -508,14 +524,18 @@ mod tests {
             find(&deltas, "peak RSS (MiB)").baseline.expect("measured"),
             9.5,
         );
-        // (104,549,521 + 10,912,061) / 7,890,607
+        // (104,549,521 + 10,912,061 + 1,578,121) / 7,890,607
         assert_close(
             find(&deltas, "tests/ray").baseline.expect("instrumented"),
-            14.632_8,
+            14.832_8,
         );
         assert_close(
             find(&deltas, "ray queries").baseline.expect("instrumented"),
             7_890_607.0,
+        );
+        assert_close(
+            find(&deltas, "SAH cost").baseline.expect("instrumented"),
+            31.25,
         );
     }
 
@@ -602,6 +622,22 @@ mod tests {
         assert_eq!(find(&deltas, "tests/ray").verdict, Verdict::Gain);
     }
 
+    // An instance entry is a test the traversal paid for: splitting it out of leaf_tests must not
+    // make a run that enters more instances look cheaper.
+    #[test]
+    fn more_instance_entries_is_a_regression() {
+        let baseline = record(STATS_RECORD);
+        let current = record(&STATS_RECORD.replace(
+            r#""instance_entries":1578121"#,
+            r#""instance_entries":9000000"#,
+        ));
+        let pair = pair((None, Some(&baseline)), (None, Some(&current)));
+
+        let deltas = scene_deltas(&pair, THRESHOLD);
+
+        assert_eq!(find(&deltas, "tests/ray").verdict, Verdict::Regression);
+    }
+
     // Without the instrumented pass the counter columns are empty rather than
     // absent: the table keeps its shape across scenes.
     #[test]
@@ -611,9 +647,10 @@ mod tests {
 
         let deltas = scene_deltas(&pair, THRESHOLD);
 
-        assert_eq!(deltas.metrics.len(), 6);
+        assert_eq!(deltas.metrics.len(), 7);
         assert_eq!(find(&deltas, "tests/ray").baseline, None);
         assert_eq!(find(&deltas, "ray queries").current, None);
+        assert_eq!(find(&deltas, "SAH cost").baseline, None);
         assert!(find(&deltas, "render (s)").baseline.is_some());
     }
 
@@ -629,6 +666,7 @@ mod tests {
         assert_eq!(find(&deltas, "render (s)").baseline, None);
         assert_eq!(find(&deltas, "BVH build (ms)").baseline, None);
         assert!(find(&deltas, "tests/ray").baseline.is_some());
+        assert!(find(&deltas, "SAH cost").baseline.is_some());
     }
 
     #[test]
@@ -700,7 +738,7 @@ mod tests {
         assert_eq!(find(&deltas, "BVH build (ms)").verdict, Verdict::Regression);
     }
 
-    // Only the build time has a floor; the other five judge at any magnitude.
+    // Only the build time has a floor; the other six judge at any magnitude.
     #[test]
     fn the_floor_does_not_reach_the_other_metrics() {
         let baseline = record(&TIMING_RECORD.replace(

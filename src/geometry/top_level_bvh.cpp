@@ -65,7 +65,7 @@ bool TopLevelBvh::intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out
 
             const std::uint32_t end = leaf.offset + static_cast<std::uint32_t>(leaf.count);
             for (std::uint32_t slot = leaf.offset; slot < end; ++slot) {
-                count_leaf_test();
+                count_instance_entry();
 
                 const Instance& instance = instances_[slot];
                 const Ray local = instance.to_local(r);
@@ -97,7 +97,7 @@ LineCrossings TopLevelBvh::crossings(const Ray& r) const noexcept {
     // Each instance moves the ray into its tree's space, where t means the same distance, so its crossings fold in as they are.
     const std::uint32_t end = root.offset + static_cast<std::uint32_t>(root.count);
     for (std::uint32_t slot = root.offset; slot < end; ++slot) {
-        count_leaf_test();
+        count_instance_entry();
         const Instance& instance = instances_[slot];
         bottom_levels_[instance.bvh()].scan_crossings(instance.to_local(r), found);
     }

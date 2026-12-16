@@ -11,13 +11,15 @@ inline constexpr bool stats_enabled = false;
 #endif
 
 struct TraversalStats {
-    std::uint64_t node_tests{};
-    std::uint64_t leaf_tests{};
-    std::uint64_t ray_queries{};
+    std::uint64_t node_tests{};       // Box tests: both children before descending
+    std::uint64_t leaf_tests{};       // Primitive tests in leaves, at every level
+    std::uint64_t instance_entries{}; // Rays moved into an instance's space to walk its tree
+    std::uint64_t ray_queries{};      // Top-level queries: primary rays and every bounce
 
     constexpr TraversalStats& operator+=(const TraversalStats& other) noexcept {
         node_tests += other.node_tests;
         leaf_tests += other.leaf_tests;
+        instance_entries += other.instance_entries;
         ray_queries += other.ray_queries;
         return *this;
     }
@@ -27,7 +29,7 @@ struct TraversalStats {
 
 // Every counter must be summed in operator+= and written by the benchmark
 // record; this fails until both know about a new one.
-static_assert(sizeof(TraversalStats) == 3 * sizeof(std::uint64_t),
+static_assert(sizeof(TraversalStats) == 4 * sizeof(std::uint64_t),
               "a new counter must be added to operator+= and to the benchmark record");
 
 namespace detail {
@@ -64,6 +66,10 @@ inline void count_node_test() noexcept {
 
 inline void count_leaf_test() noexcept {
     if constexpr (stats_enabled) ++detail::local_traversal_stats().leaf_tests;
+}
+
+inline void count_instance_entry() noexcept {
+    if constexpr (stats_enabled) ++detail::local_traversal_stats().instance_entries;
 }
 
 inline void count_ray_query() noexcept {

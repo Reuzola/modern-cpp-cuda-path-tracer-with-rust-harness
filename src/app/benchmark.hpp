@@ -1,5 +1,6 @@
 #pragma once
 #include "pt/geometry/bvh.hpp"
+#include "pt/math/scalar.hpp"
 #include "pt/util/stats.hpp"
 #include <cstdint>
 #include <iosfwd>
@@ -10,7 +11,7 @@
 namespace pt {
 
 // Bumped on any change to the record's shape or to the meaning of a field.
-inline constexpr int benchmark_schema_version = 2;
+inline constexpr int benchmark_schema_version = 3;
 
 struct HostInfo {
     std::string cpu_model;
@@ -45,6 +46,8 @@ struct BenchmarkRecord {
     std::vector<double> render_seconds;
     std::optional<std::uint64_t> peak_rss_bytes;
     BvhStats bvh{};
+    BvhBuildSettings bvh_settings{}; // What every tree was built with, as the scene reports it
+    Float sah_cost{};                // The world tree's expected cost under those settings' prices
     std::optional<TraversalStats> traversal;
 };
 

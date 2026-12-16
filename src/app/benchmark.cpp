@@ -155,12 +155,28 @@ void write_record(const BenchmarkRecord& record, std::ostream& out) {
         {"leaves", record.bvh.leaf_count},
         {"max_depth", record.bvh.max_depth},
         {"build_ms", std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(record.bvh.build_time).count()},
+        {"sah_cost", record.sah_cost},
+        // clang-format off
+        {"settings", {
+            {"traversal_cost", record.bvh_settings.traversal_cost},
+            {"intersection_cost", {
+                {"sphere", record.bvh_settings.intersection_cost.sphere},
+                {"quad", record.bvh_settings.intersection_cost.quad},
+                {"triangle", record.bvh_settings.intersection_cost.triangle},
+                {"instance", record.bvh_settings.intersection_cost.instance},
+            }},
+            {"bin_count", record.bvh_settings.bin_count},
+            {"max_leaf_size", record.bvh_settings.max_leaf_size},
+            {"depth_limit", record.bvh_settings.depth_limit},
+        }},
+        // clang-format on
     };
 
     if (record.traversal) {
         j["traversal"] = {
             {"node_tests", record.traversal->node_tests},
             {"leaf_tests", record.traversal->leaf_tests},
+            {"instance_entries", record.traversal->instance_entries},
             {"ray_queries", record.traversal->ray_queries},
         };
     } else {

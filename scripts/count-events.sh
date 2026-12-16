@@ -19,11 +19,15 @@
 #
 # perf: PERF, else PATH if it runs, else the newest under /usr/lib/linux-tools.
 #
+# Arguments after -- reach the renderer on both runs of a scene, the one-pixel
+# run included: that run is what subtracts loading and tree building, so it has
+# to build the same tree.
+#
 # Output, tab-separated, one line per scene: the name, then each event's render
 # count and count per sample. --baseline adds the baseline's count and the
 # change in percent per event; "-" if it has none.
 #
-# Usage: scripts/count-events.sh [--no-build] [--events <list>] [--baseline <file>] [--output <file>] [scene-name ...]
+# Usage: scripts/count-events.sh [--no-build] [--events <list>] [--baseline <file>] [--output <file>] [scene-name ...] [-- renderer-args...]
 #        --events defaults to instructions:u
 
 set -euo pipefail
@@ -45,6 +49,7 @@ baseline=""
 output="out/events.tsv"
 requested=()
 build=true
+renderer_args=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -66,6 +71,11 @@ while [[ $# -gt 0 ]]; do
         [[ $# -ge 2 ]] || { echo "error: --output needs a file" >&2; exit 1; }
         output="$2"
         shift 2
+        ;;
+    --)
+        shift
+        renderer_args=("$@")
+        break
         ;;
     -h | --help)
         sed -n '2,/^$/s/^# \?//p' "${BASH_SOURCE[0]}"
@@ -211,8 +221,8 @@ while read -r scene width height spp <&3; do
     echo "==> ${name}" >&2
 
     # Separate assignments, so a failed count stops the script.
-    full_line=$(count_events "${scene}" --width "${width}" --height "${height}" --spp "${spp}")
-    setup_line=$(count_events "${scene}" --width 1 --height 1 --spp 1)
+    full_line=$(count_events "${scene}" --width "${width}" --height "${height}" --spp "${spp}" "${renderer_args[@]}")
+    setup_line=$(count_events "${scene}" --width 1 --height 1 --spp 1 "${renderer_args[@]}")
     read -r -a full <<< "${full_line}"
     read -r -a setup <<< "${setup_line}"
 

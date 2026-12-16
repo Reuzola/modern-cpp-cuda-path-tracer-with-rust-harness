@@ -66,6 +66,23 @@ object to standard output:
 the minimum, since a slow run means interference and never a faster renderer.
 `--output` and `--format` are rejected alongside `--bench` rather than ignored.
 
+### BVH build tuning
+
+The acceleration structure is built with the engine's defaults. These options
+change them for one run, so two settings can be measured with the same binary.
+Every value is checked and refused when out of range, never clamped, and
+`--bench` records the settings the scene was actually built with.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--bvh-traversal-cost` | 1 | SAH price of visiting an interior node. |
+| `--bvh-sphere-cost`, `--bvh-quad-cost`, `--bvh-triangle-cost` | 8 | SAH price of testing one primitive of that kind. |
+| `--bvh-instance-cost` | 8 | SAH price of entering an instance, its own tree excluded. |
+| `--bvh-bins` | 12 | Bins a split is chosen from, 2 to 32. |
+| `--bvh-max-leaf` | 4 | Most primitives a leaf may hold, 1 to 65535. |
+
+The prices are relative: scaling all of them by one factor builds the same tree.
+
 Records are self-describing — machine, source revision, build, thread count,
 scene settings, timings, throughput, peak memory, BVH statistics — so runs
 taken months apart can be concatenated. The fields are specified in
@@ -245,7 +262,7 @@ one outside the default build directory.
 | `scripts/render-scenes.sh <preset> [dir]` | Renders every scene in `scenes/`. Scenes in the golden manifest use its resolution and sample count; the rest use their own settings. Output goes to `out/<preset>/` unless told otherwise. |
 | `scripts/render-goldens.sh [dir]` | Regenerates the reference set. Writes over `tests/golden/` unless given a scratch directory. |
 | `scripts/check-goldens.sh [--no-build] [--diff-dir D]` | Builds, renders into a scratch directory and compares every reference against the tolerance its manifest row carries. Keeps the renders and difference images behind only when something failed. |
-| `scripts/run-benchmarks.sh [--stats-only] [--threads N] [file]` | Runs the benchmark set twice per scene, once from `release` for timing and once from `release-stats` for counters, writing NDJSON to `out/benchmarks.ndjson`. `--stats-only` drops the timing pass. `--threads` sets both passes and defaults to every hardware thread; the counters come out the same on any count. One file holds one thread count, so a second count goes to a second file. `BENCH_RUNS` overrides the repeat count. |
+| `scripts/run-benchmarks.sh [--stats-only] [--threads N] [file] [-- args]` | Runs the benchmark set twice per scene, once from `release` for timing and once from `release-stats` for counters, writing NDJSON to `out/benchmarks.ndjson`. `--stats-only` drops the timing pass. `--threads` sets both passes and defaults to every hardware thread; the counters come out the same on any count. One file holds one thread count, so a second count goes to a second file. `BENCH_RUNS` overrides the repeat count. Arguments after `--` reach the renderer unchanged on both passes. |
 | `scripts/profile.sh [--out dir] [--threads N] [scene ...]` | Records a sampling profile per benchmark scene and renders a flame graph. One thread unless told otherwise. Output goes to `out/profiles/`. Needs `perf` and `inferno`; see [profiling.md](profiling.md). |
 | `scripts/check-determinism.sh [scene ...]` | Renders each scene twice from the same binary and compares the two files byte for byte. Defaults to three scenes chosen for what they construct. |
 | `scripts/run-workflows.sh [preset ...]` | Runs every CMake workflow preset (configure, build, test) one after another, or only the named ones, and prints a pass/fail table at the end. A failure does not stop the run; each failed workflow's log is kept in `out/workflows/`. See [building.md](building.md#presets). |

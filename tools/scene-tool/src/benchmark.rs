@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::path::Path;
 
 // Must match the record's schema_version exactly; an additive change bumps it too.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +80,10 @@ pub struct Bvh {
     pub leaves: u64,
     pub max_depth: u32,
     pub build_ms: f64,
+
+    /// The world tree's expected cost per ray under its own prices; comparable only between runs that share them.
+    pub sah_cost: f64,
+    pub settings: BvhSettings,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,7 +91,29 @@ pub struct Bvh {
 pub struct Traversal {
     pub node_tests: u64,
     pub leaf_tests: u64,
+    pub instance_entries: u64,
     pub ray_queries: u64,
+}
+
+/// The SAH price of testing one primitive of each kind; an instance's excludes the tree behind it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntersectionCost {
+    pub sphere: f64,
+    pub quad: f64,
+    pub triangle: f64,
+    pub instance: f64,
+}
+
+/// What every tree of the scene was built with. Never a reason to refuse a pair: telling two settings apart is what an A/B run is for.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BvhSettings {
+    pub traversal_cost: f64,
+    pub intersection_cost: IntersectionCost,
+    pub bin_count: u32,
+    pub max_leaf_size: u32,
+    pub depth_limit: u32,
 }
 
 /// Reads an NDJSON benchmark file. Blank lines are
@@ -204,6 +230,12 @@ mod tests {
         assert_eq!(record.timing.primary_rays, 1_440_000);
         assert_eq!(record.memory.peak_rss_bytes, Some(9_961_472));
         assert_eq!(record.bvh.nodes, 15);
+        assert_eq!(record.bvh.sah_cost, 31.25);
+        assert_eq!(record.bvh.settings.traversal_cost, 1.0);
+        assert_eq!(record.bvh.settings.intersection_cost.instance, 8.0);
+        assert_eq!(record.bvh.settings.bin_count, 12);
+        assert_eq!(record.bvh.settings.max_leaf_size, 4);
+        assert_eq!(record.bvh.settings.depth_limit, 64);
     }
 
     // The two passes differ in exactly one place the comparison depends on:
@@ -222,6 +254,7 @@ mod tests {
             .expect("the instrumented pass carries counters");
         assert_eq!(counters.node_tests, 104_549_521);
         assert_eq!(counters.leaf_tests, 10_912_061);
+        assert_eq!(counters.instance_entries, 1_578_121);
         assert_eq!(counters.ray_queries, 7_890_607);
     }
 
@@ -248,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_newer_schema_version_is_rejected_with_its_line() {
-        let newer = TIMING_RECORD.replace(r#""schema_version":2"#, r#""schema_version":3"#);
+        let newer = TIMING_RECORD.replace(r#""schema_version":3"#, r#""schema_version":4"#);
         let file = format!("{TIMING_RECORD}\n{newer}\n");
 
         let err = load(&file).expect_err("a version this tool does not know cannot be read");
@@ -263,7 +296,7 @@ mod tests {
             panic!("{err}")
         };
         assert_eq!(line, 2);
-        assert_eq!(found, 3);
+        assert_eq!(found, 4);
         assert_eq!(expected, SCHEMA_VERSION);
     }
 
@@ -272,8 +305,8 @@ mod tests {
     #[test]
     fn a_newer_version_is_reported_before_its_unknown_fields_are() {
         let newer = TIMING_RECORD.replace(
-            r#""schema_version":2"#,
-            r#""schema_version":3,"cache_misses":17"#,
+            r#""schema_version":3"#,
+            r#""schema_version":4,"cache_misses":17"#,
         );
 
         let err = load(&newer).expect_err("the version is checked before the shape");
@@ -289,8 +322,8 @@ mod tests {
     #[test]
     fn an_unknown_field_at_the_current_version_is_an_error() {
         let extended = TIMING_RECORD.replace(
-            r#""schema_version":2"#,
-            r#""schema_version":2,"cache_misses":17"#,
+            r#""schema_version":3"#,
+            r#""schema_version":3,"cache_misses":17"#,
         );
 
         let err = load(&extended).expect_err("an unannounced field cannot be accepted");

@@ -237,7 +237,7 @@ mod tests {
         let mut lines = rendered.lines();
 
         assert_eq!(lines.next(), Some("cornell_box"));
-        assert_eq!(metric_lines(&rendered).len(), 6);
+        assert_eq!(metric_lines(&rendered).len(), 7);
     }
 
     // Fixed-width columns: with no markers every metric line is exactly as long

@@ -85,8 +85,9 @@ namespace {
 
             const double node_ratio = static_cast<double>(stats.node_tests) / static_cast<double>(stats.ray_queries);
             const double leaf_ratio = static_cast<double>(stats.leaf_tests) / static_cast<double>(stats.ray_queries);
+            const double instance_ratio = static_cast<double>(stats.instance_entries) / static_cast<double>(stats.ray_queries);
 
-            pt::log_info("BVH traversal: {:.1f} node tests/ray, {:.1f} leaf tests/ray ({} ray queries)", node_ratio, leaf_ratio, stats.ray_queries);
+            pt::log_info("BVH traversal: {:.1f} node tests/ray, {:.1f} leaf tests/ray, {:.2f} instance entries/ray ({} ray queries)", node_ratio, leaf_ratio, instance_ratio, stats.ray_queries);
         }
     }
 
@@ -150,6 +151,8 @@ namespace {
         .render_seconds = std::move(render_seconds),
         .peak_rss_bytes = peak_rss,
         .bvh = scene.bvh_stats(),
+        .bvh_settings = scene.bvh_settings(),
+        .sah_cost = scene.world().topology().sah_cost,
         .traversal = traversal,
     };
 
@@ -171,7 +174,7 @@ namespace {
 
     std::optional<pt::Scene> scene;
     try {
-        scene = pt::load_scene(opts.scene);
+        scene = pt::load_scene(opts.scene, opts.bvh);
     } catch (const pt::SceneError& e) {
         pt::log_error("{}", e.what());
         return EXIT_FAILURE;

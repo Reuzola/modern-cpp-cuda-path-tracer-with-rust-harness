@@ -1,14 +1,20 @@
 #include "cli.hpp"
+#include "pt/geometry/bvh.hpp"
 #include "pt/io/image_format.hpp"
+#include "pt/math/scalar.hpp"
 #include "pt/scene/scene.hpp"
 #include "pt/util/log.hpp"
 #include "pt/util/thread_pool.hpp"
 #include <CLI/CLI.hpp>
 #include <algorithm>
+#include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <variant>
 
 #ifndef PT_VERSION
@@ -84,11 +90,56 @@ std::variant<CliOptions, int> parse_command_line(int argc, char** argv) {
     output_opt->excludes(bench_opt);
     format_opt->excludes(bench_opt);
 
+    // Tuning, not scene content: how the trees are built is the renderer's choice. Checked here rather than
+    // left to the builder's clamps, so that no record is ever taken with a value other than the one asked for.
+    app.add_option("--bvh-traversal-cost", opts.bvh.traversal_cost, "SAH price of visiting an interior node")
+        ->group("BVH build")
+        ->capture_default_str();
+
+    app.add_option("--bvh-sphere-cost", opts.bvh.intersection_cost.sphere, "SAH price of testing one sphere")
+        ->group("BVH build")
+        ->capture_default_str();
+
+    app.add_option("--bvh-quad-cost", opts.bvh.intersection_cost.quad, "SAH price of testing one quad")
+        ->group("BVH build")
+        ->capture_default_str();
+
+    app.add_option("--bvh-triangle-cost", opts.bvh.intersection_cost.triangle, "SAH price of testing one triangle")
+        ->group("BVH build")
+        ->capture_default_str();
+
+    app.add_option("--bvh-instance-cost", opts.bvh.intersection_cost.instance, "SAH price of entering an instance, its own tree excluded")
+        ->group("BVH build")
+        ->capture_default_str();
+
+    app.add_option("--bvh-bins", opts.bvh.bin_count, "bins a split is chosen from")
+        ->group("BVH build")
+        ->capture_default_str()
+        ->check(CLI::Range(2, bvh_max_bin_count));
+
+    app.add_option("--bvh-max-leaf", opts.bvh.max_leaf_size, "most primitives a leaf may hold")
+        ->group("BVH build")
+        ->capture_default_str()
+        ->check(CLI::Range(1, bvh_max_leaf_size));
+
     try {
         app.parse(argc, argv);
 
         if (opts.threads.has_value() && *opts.threads != -1 && *opts.threads < 1)
             throw CLI::ValidationError("--threads", "must be -1 or at least 1");
+
+        // Not a CLI::PositiveNumber check: it lets "nan" and "inf" through, and either would leave the SAH comparing nothing.
+        for (const auto& [name, value] : std::initializer_list<std::pair<std::string_view, Float>>{
+                 {"--bvh-traversal-cost", opts.bvh.traversal_cost},
+                 {"--bvh-sphere-cost", opts.bvh.intersection_cost.sphere},
+                 {"--bvh-quad-cost", opts.bvh.intersection_cost.quad},
+                 {"--bvh-triangle-cost", opts.bvh.intersection_cost.triangle},
+                 {"--bvh-instance-cost", opts.bvh.intersection_cost.instance},
+             }) {
+            if (!(std::isfinite(value) && value > 0)) {
+                throw CLI::ValidationError(std::string(name), "must be a finite number above zero");
+            }
+        }
     } catch (const CLI::ParseError& e) {
         return app.exit(e);
     }
