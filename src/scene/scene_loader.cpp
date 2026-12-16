@@ -1,6 +1,7 @@
 #include "pt/scene/scene_loader.hpp"
 #include "pt/core/sampleable.hpp"
 #include "pt/geometry/box.hpp"
+#include "pt/geometry/bvh.hpp"
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/mesh.hpp"
@@ -591,7 +592,7 @@ void parse_render(const Json& doc, LoadContext& ctx) {
 
 } // namespace
 
-Scene load_scene(const std::filesystem::path& path) {
+Scene load_scene(const std::filesystem::path& path, const BvhBuildSettings& bvh_settings) {
     std::ifstream stream(path);
     if (!stream.is_open()) throw SceneError(std::format("Cannot open scene file '{}'", path.string()));
 
@@ -626,7 +627,7 @@ Scene load_scene(const std::filesystem::path& path) {
         throw SceneError(std::format("Cannot read scene file '{}': {}", path.string(), e.what()));
     }
 
-    scene.build_bvh();
+    scene.build_bvh(bvh_settings);
 
     return scene;
 }

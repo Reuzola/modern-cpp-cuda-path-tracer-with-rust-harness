@@ -95,15 +95,6 @@ struct Bin {
     Float cost{}; // Summed price; count only tells an empty side from a full one
 };
 
-// Compile-time cap on bin_count. The bins live in a std::array so a node's split evaluation
-// allocates nothing; bin_count is clamped to this range in the builder's constructor.
-constexpr int max_bin_count = 32;
-
-// Compile-time cap on max_leaf_size, imposed by the width of BvhNode::count. Clamped rather than
-// asserted: a caller asking for huge leaves gets a slow tree, which is their problem, instead of a
-// silent 16-bit wraparound in make_leaf(), which would be a corrupt tree.
-constexpr int max_leaf_size_limit = std::numeric_limits<std::uint16_t>::max();
-
 // Best split found for one node. Defaults to "none": cost infinity loses every comparison.
 struct SplitCandidate {
     Float cost{infinity};
@@ -139,8 +130,8 @@ struct RangeSummary {
 // Bins by centroid but accumulates full primitive bounds: the grid decides which side a primitive
 // falls on, never how much space it occupies. Cheap to return by value: Bin is trivially copyable
 // and the copy is elided in practice, though NRVO is permitted rather than guaranteed.
-[[nodiscard]] std::array<Bin, max_bin_count> fill_bins(std::span<const PrimitiveInfo> prims, const BinMapping& mapping) {
-    std::array<Bin, max_bin_count> bins{};
+[[nodiscard]] std::array<Bin, bvh_max_bin_count> fill_bins(std::span<const PrimitiveInfo> prims, const BinMapping& mapping) {
+    std::array<Bin, bvh_max_bin_count> bins{};
     for (const PrimitiveInfo& prim : prims) {
         Bin& bin = bins[static_cast<std::size_t>(mapping.bin_of(prim.centroid))];
         ++bin.count;
@@ -214,8 +205,11 @@ public:
         assert(primitive_kinds.size() == primitive_bounds.size());
         assert(primitive_costs.size() == primitive_bounds.size());
 
-        settings_.bin_count = std::clamp(settings_.bin_count, 2, max_bin_count);
-        settings_.max_leaf_size = std::clamp(settings_.max_leaf_size, 1, max_leaf_size_limit);
+        settings_.bin_count = std::clamp(settings_.bin_count, 2, bvh_max_bin_count);
+
+        // Clamped rather than asserted: a caller asking for huge leaves gets a slow tree, which is their problem,
+        // instead of a silent 16-bit wraparound in make_leaf(), which would be a corrupt tree.
+        settings_.max_leaf_size = std::clamp(settings_.max_leaf_size, 1, bvh_max_leaf_size);
         settings_.depth_limit = std::clamp(settings_.depth_limit, 1, bvh_max_depth);
 
         info_.reserve(primitive_bounds.size());
@@ -267,11 +261,11 @@ private:
     // SAH cost of a split: traversal + (A_left * C_left + A_right * C_right) / A_node, where C is a side's summed price.
     // The division by A_node is a constant factor across candidates, but it is what puts the result on
     // the same scale as a leaf's summed price, which build_recursive compares against.
-    [[nodiscard]] SplitCandidate best_split(const std::array<Bin, max_bin_count>& bins, Float node_area) const {
+    [[nodiscard]] SplitCandidate best_split(const std::array<Bin, bvh_max_bin_count>& bins, Float node_area) const {
         // Prefix scan results: entry j covers bins [0..j], the left side of boundary j.
-        std::array<Float, max_bin_count> left_area{};
-        std::array<int, max_bin_count> left_count{};
-        std::array<Float, max_bin_count> left_cost{};
+        std::array<Float, bvh_max_bin_count> left_area{};
+        std::array<int, bvh_max_bin_count> left_count{};
+        std::array<Float, bvh_max_bin_count> left_cost{};
 
         // bin_count is clamped to >= 2, so both loops below run at least once.
         const std::size_t bins_used = static_cast<std::size_t>(settings_.bin_count);

@@ -1,5 +1,6 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
+#include "pt/geometry/bvh.hpp"
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/geometry/media.hpp"
 #include "pt/geometry/quad.hpp"
@@ -230,6 +231,35 @@ TEST_CASE("building the world puts every staged object in it", "[scene]") {
     REQUIRE(scene.bvh_stats().node_count > 1);
     REQUIRE(scene.bvh_stats().leaf_count > 0);
     REQUIRE(scene.bvh_stats().max_depth > 0);
+}
+
+TEST_CASE("every tree is built with the settings the scene is handed", "[scene]") {
+    Scene scene;
+
+    const pt::TextureRef grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
+    const MaterialRef material = scene.create_material<Lambertian>(grey);
+
+    for (int i = 0; i < 16; ++i) {
+        const Float z = 5.0_f + static_cast<Float>(i);
+        scene.add_object(scene.create_object<Sphere>(Point3(0, 0, z), 0.25_f, material));
+    }
+
+    // A medium whose boundary holds two spheres: a tree of its own, which the settings must reach as well.
+    const Sphere* near = scene.create_object<Sphere>(Point3(0, 0, 40), 1.0_f, material);
+    const Sphere* far = scene.create_object<Sphere>(Point3(0, 0, 60), 1.0_f, material);
+    scene.add_medium(scene.graph().add_group({near, far}), 0.5_f, material);
+
+    // A traversal step no split can pay for, and no cap on leaves: every tree must come out as one leaf.
+    const pt::BvhBuildSettings one_leaf{.traversal_cost = 1.0e9_f, .max_leaf_size = 1 << 20};
+    scene.build_bvh(one_leaf);
+
+    REQUIRE(scene.bvh_stats().bvh_count == 2);
+    REQUIRE(scene.bvh_stats().node_count == 2);
+    REQUIRE(scene.world().topology().nodes.size() == 1);
+
+    // Kept for whoever describes the result: the benchmark record reads them from the scene, not the command line.
+    REQUIRE(scene.bvh_settings().traversal_cost == one_leaf.traversal_cost);
+    REQUIRE(scene.bvh_settings().max_leaf_size == one_leaf.max_leaf_size);
 }
 
 TEST_CASE("a moved scene still points at its own objects", "[scene]") {

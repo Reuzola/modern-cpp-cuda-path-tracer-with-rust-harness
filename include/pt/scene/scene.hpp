@@ -101,8 +101,9 @@ public:
     // Where every staged object will be placed, without building anything: the plan build_bvh() builds.
     [[nodiscard]] LevelPlan plan() const;
 
-    // Builds the world and the media from everything staged. Once only: anything staged afterwards would join nothing.
-    void build_bvh();
+    // Builds the world and the media from everything staged, every tree with settings.
+    // Once only: anything staged afterwards would join nothing.
+    void build_bvh(const BvhBuildSettings& settings = {});
 
     // Staged like an object: the boundary is flattened into a tree of its own
     // when build_bvh() runs, and never joins the world.
@@ -113,6 +114,9 @@ public:
 
     [[nodiscard]] const BvhStats& bvh_stats() const noexcept { return bvh_stats_; }
     [[nodiscard]] BvhStats& bvh_stats() noexcept { return bvh_stats_; }
+
+    // What build_bvh() built every tree with; the defaults until it has run.
+    [[nodiscard]] const BvhBuildSettings& bvh_settings() const noexcept { return bvh_settings_; }
 
     [[nodiscard]] const MaterialStore& materials() const noexcept { return materials_; }
 
@@ -135,6 +139,7 @@ private:
     Media media_;                            // Empty until build_bvh()
     ImportanceTargets importance_targets_;
     BvhStats bvh_stats_{};
+    BvhBuildSettings bvh_settings_{};
 };
 
 static_assert(!std::is_copy_constructible_v<Scene>);

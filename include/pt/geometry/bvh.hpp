@@ -14,6 +14,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -40,6 +41,12 @@ static_assert(std::is_trivially_default_constructible_v<TraversalEntry>);
 // most one deferred child per level, and the builder never exceeds it, so no input can overflow it.
 inline constexpr int bvh_max_depth = 64;
 
+// Most bins one split is chosen from. They live in a fixed array, so evaluating a split allocates nothing.
+inline constexpr int bvh_max_bin_count = 32;
+
+// Most primitives one leaf can name: the width of BvhNode::count.
+inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhNode::count)>::max();
+
 // What testing one primitive of each kind costs, in the units of traversal_cost. An instance's figure is
 // the toll for entering it - moving the ray into its space - and leaves out the tree behind it.
 struct PrimitiveCosts {
@@ -64,7 +71,7 @@ struct PrimitiveCosts {
 };
 
 // Binned SAH build parameters. The costs decide the tree's shape; the integer fields bound it.
-// Integer fields are clamped: bin_count in [2, 32], max_leaf_size in [1, 65535], depth_limit in [1, bvh_max_depth].
+// Integer fields are clamped: bin_count in [2, bvh_max_bin_count], max_leaf_size in [1, bvh_max_leaf_size], depth_limit in [1, bvh_max_depth].
 struct BvhBuildSettings {
     Float traversal_cost{1.0_f};
     PrimitiveCosts intersection_cost{}; // The table a level prices its primitives by; the topology build reads only the prices it is handed
