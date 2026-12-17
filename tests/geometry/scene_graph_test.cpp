@@ -38,6 +38,7 @@
 namespace {
 
 using pt::BoxFaces;
+using pt::BvhBuildSettings;
 using pt::HitRecord;
 using pt::Hittable;
 using pt::Instance;
@@ -311,7 +312,7 @@ TEST_CASE("an empty mesh places nothing anywhere", "[geometry][scene_graph]") {
     REQUIRE(stats.bvh_count == 0);
 }
 
-TEST_CASE("a level of one box is built as one leaf, a box among others joins its level", "[geometry][scene_graph]") {
+TEST_CASE("a box is one leaf because its prices say so, not because a rule does", "[geometry][scene_graph]") {
     Objects objects;
     SceneGraph graph;
     Sampler sampler{pt::sampler_seed(55, 0, 0)};
@@ -319,15 +320,14 @@ TEST_CASE("a level of one box is built as one leaf, a box among others joins its
     const BoxFaces crate = objects.box(sampler);
     const pt::Quad* floor = objects.quad(sampler);
 
+    // Any two faces of a box together span all of it, so every split leaves one side as large as the box: it
+    // costs at least the traversal step plus five faces, against six for the leaf. At default prices, a face no
+    // dearer than a node visit, the leaf wins wherever the box is a level of its own.
     SECTION("a box placed on its own") {
         const std::vector<SceneNode> roots{graph.add_transform(turn, crate)};
-        const LevelPlan plan = pt::plan_levels(roots);
+        const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots));
 
-        REQUIRE(plan.bottoms.size() == 1);
-        REQUIRE(plan.bottoms[0].lone_box);
-
-        // The six faces tested in a row, as a box under a transform always was.
-        const pt::TopLevelBvh world = pt::build_levels(plan);
+        REQUIRE(world.bottom_levels().size() == 1);
         const pt::BvhTopology& tree = world.bottom_levels()[0].topology();
         REQUIRE(tree.nodes.size() == 1);
         REQUIRE(tree.nodes[0].count == 6);
@@ -335,26 +335,32 @@ TEST_CASE("a level of one box is built as one leaf, a box among others joins its
 
     SECTION("a box alone at the top, as a medium's boundary is") {
         const std::vector<SceneNode> roots{crate};
-        REQUIRE(pt::plan_levels(roots).top.lone_box);
-    }
+        const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots));
 
-    SECTION("a box beside other geometry") {
-        const std::vector<SceneNode> roots{crate, floor};
-        const LevelPlan plan = pt::plan_levels(roots);
-
-        // Seven quads in one level, built like any other: the faces are just quads there.
-        REQUIRE_FALSE(plan.top.lone_box);
-        REQUIRE(plan.top.items.size() == 7);
+        REQUIRE(world.topology().nodes.size() == 1);
+        REQUIRE(world.topology().nodes[0].count == 6);
     }
 
     SECTION("a box inside a group under a transform") {
         const std::vector<SceneNode> roots{graph.add_transform(turn, graph.add_group({crate}))};
-        const LevelPlan plan = pt::plan_levels(roots);
+        const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots));
 
-        // The rule is about what a transform places, not about what a level ends up holding: a group was
-        // always built as a group.
-        REQUIRE(plan.bottoms.size() == 1);
-        REQUIRE_FALSE(plan.bottoms[0].lone_box);
+        REQUIRE(world.bottom_levels()[0].topology().nodes.size() == 1);
+    }
+
+    SECTION("a box beside other geometry joins its level as six quads") {
+        const std::vector<SceneNode> roots{crate, floor};
+        REQUIRE(pt::plan_levels(roots).top.items.size() == 7);
+    }
+
+    SECTION("priced above a node visit, a box is a tree like any other") {
+        // A face at eight node visits: isolating one face costs 1 + 8 * (its share of the area) + 40 against 48,
+        // which every face of a box with some depth to it wins.
+        const BvhBuildSettings dear{.intersection_cost = {.sphere = 8.0_f, .quad = 8.0_f, .triangle = 8.0_f, .instance = 8.0_f}};
+        const std::vector<SceneNode> roots{crate};
+        const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots), nullptr, dear);
+
+        REQUIRE(world.topology().nodes.size() > 1);
     }
 }
 

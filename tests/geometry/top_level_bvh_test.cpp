@@ -491,7 +491,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         pt::Arena<Hittable> arena;
         const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
         const std::vector<LevelItem> items(faces.faces.begin(), faces.faces.end());
-        const TopLevelBvh tree(items, {}, pt::box_build_settings);
+        const TopLevelBvh tree(items, {});
         REQUIRE(tree.topology().nodes.size() == 1);
         require_crossings_as_queried(tree, 61, false);
     }
@@ -521,7 +521,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
         const std::vector<LevelItem> quads(faces.faces.begin(), faces.faces.end());
         std::vector<BottomLevelBvh> bottoms;
-        bottoms.emplace_back(quads, pt::box_build_settings);
+        bottoms.emplace_back(quads);
         const std::array<LevelItem, 1> placed{Instance(Transform::rotation_y(30.0_f), 0)};
         const TopLevelBvh tree(placed, std::move(bottoms));
         REQUIRE(tree.topology().nodes.size() == 1);

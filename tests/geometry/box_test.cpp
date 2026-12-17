@@ -38,7 +38,7 @@ using pt_test::require_vec_near;
 const Interval visible{0.0_f, pt::infinity};
 
 // A box as a scene places one on its own - a medium's boundary, a lone world - through the graph, so the
-// rule that keeps a lone box in one leaf is part of what these cases test.
+// default prices, which keep a lone box in one leaf, are part of what these cases test.
 [[nodiscard]] TopLevelBvh lone_box(const BoxFaces& faces, pt::BvhStats* stats = nullptr) {
     const std::array<pt::SceneNode, 1> roots{faces};
     return pt::build_levels(pt::plan_levels(roots), stats);

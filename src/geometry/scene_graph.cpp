@@ -89,7 +89,7 @@ private:
         collect(node, items);
 
         Subtree result;
-        PlannedLevel own{.items = {}, .lone_box = std::holds_alternative<BoxFaces>(node)};
+        PlannedLevel own{};
 
         // Instances cannot stay in a bottom level: they go up, to be composed with whatever places this one.
         for (const LevelItem& item : items) {
@@ -134,7 +134,7 @@ const TransformNode* SceneGraph::add_transform(const Transform& transform, Scene
 
 LevelPlan plan_levels(std::span<const SceneNode> roots) {
     Flattener flattener;
-    PlannedLevel top{.items = {}, .lone_box = roots.size() == 1 && std::holds_alternative<BoxFaces>(roots.front())};
+    PlannedLevel top{};
 
     for (const SceneNode& root : roots) {
         flattener.collect(root, top.items);
@@ -142,15 +142,12 @@ LevelPlan plan_levels(std::span<const SceneNode> roots) {
     return std::move(flattener).finish(std::move(top));
 }
 
-TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats, const BvhBuildSettings& top_settings, const BvhBuildSettings& bottom_settings) {
+TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats, const BvhBuildSettings& settings) {
     std::vector<BottomLevelBvh> bottoms;
     bottoms.reserve(plan.bottoms.size());
     for (const PlannedLevel& level : plan.bottoms) {
-        const BvhBuildSettings& settings = level.lone_box ? box_build_settings : bottom_settings;
         bottoms.push_back(build_timed<BottomLevelBvh>(stats, std::span<const LevelItem>(level.items), settings));
     }
-
-    const BvhBuildSettings& settings = plan.top.lone_box ? box_build_settings : top_settings;
     return build_timed<TopLevelBvh>(stats, std::span<const LevelItem>(plan.top.items), std::move(bottoms), settings);
 }
 

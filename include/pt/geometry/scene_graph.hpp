@@ -49,7 +49,6 @@ private:
 // One level as flattening leaves it, before its tree is built.
 struct PlannedLevel {
     std::vector<LevelItem> items;
-    bool lone_box{}; // The level is one box and nothing else: built as a single leaf
 };
 
 // Every tree a graph needs, before any is built: the bottom levels, and the top level whose instances name
@@ -65,9 +64,8 @@ struct LevelPlan {
 /// what breaks ties in each tree's build.
 [[nodiscard]] LevelPlan plan_levels(std::span<const SceneNode> roots);
 
-/// Builds every tree `plan` describes, bottom levels first, each with `bottom_settings` unless it is a lone
-/// box. Each tree built is folded into `stats` when it is non-null.
-[[nodiscard]] TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats = nullptr, const BvhBuildSettings& top_settings = {},
-                                       const BvhBuildSettings& bottom_settings = {});
+/// Builds every tree `plan` describes, bottom levels first, all with `settings`: an instance's price carries what
+/// sets a top level apart. Each tree built is folded into `stats` when it is non-null.
+[[nodiscard]] TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats = nullptr, const BvhBuildSettings& settings = {});
 
 } // namespace pt
