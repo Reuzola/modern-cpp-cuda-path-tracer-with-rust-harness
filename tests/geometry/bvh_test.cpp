@@ -890,6 +890,36 @@ TEST_CASE("a build over one kind labels every leaf with it", "[geometry][bvh]") 
     }
 }
 
+TEST_CASE("a range whose centroids coincide is a leaf unless halving it is cheaper", "[geometry][bvh][cost]") {
+    // Default prices, traversal 1 against 8 per primitive. No centroid spread exists to bin, so halving is the
+    // only split left, and it has to beat the leaf on cost like any other.
+    SECTION("identical boxes: halving buys nothing, so they stay in one leaf") {
+        // Leaf 3*8 = 24; halves of one and two boxes of area 6: 1 + (6*8 + 6*16)/6 = 25.
+        const std::vector boxes(3, Aabb(Point3(0, 0, 0), Point3(1, 1, 1)));
+        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind);
+
+        REQUIRE(build.topology.nodes.size() == 1);
+        REQUIRE(build.topology.nodes[0].count == 3);
+    }
+
+    SECTION("one large box around two small ones: halving isolates the large one") {
+        // Leaf 24; halving puts the large box alone: 1 + (384*8 + 24*16)/384 = 10. The two small ones are the
+        // first case again, and stay together: leaf 16 against 1 + (24*8 + 24*8)/24 = 17.
+        const std::vector boxes{
+            Aabb(Point3(-4, -4, -4), Point3(4, 4, 4)),
+            Aabb(Point3(-1, -1, -1), Point3(1, 1, 1)),
+            Aabb(Point3(-1, -1, -1), Point3(1, 1, 1)),
+        };
+        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind);
+        const std::vector<pt::BvhNode>& nodes = build.topology.nodes;
+
+        REQUIRE(nodes.size() == 3);
+        REQUIRE((nodes[1].is_leaf() && nodes[1].count == 1));
+        REQUIRE(build.primitive_order[nodes[1].offset] == 0);
+        REQUIRE((nodes[2].is_leaf() && nodes[2].count == 2));
+    }
+}
+
 TEST_CASE("a tree reports the cost its own model expects of it", "[geometry][bvh][cost]") {
     // Every way a range ends is covered: SAH leaves and splits, leaves of one primitive, leaves of several,
     // splits along kinds, the halving below a spent depth budget, and a whole input made one leaf.

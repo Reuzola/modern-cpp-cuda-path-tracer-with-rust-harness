@@ -95,6 +95,18 @@ struct Bin {
     Float cost{}; // Summed price; count only tells an empty side from a full one
 };
 
+// One side of a split as the SAH weighs it: its box's area and the summed price of what it holds.
+struct SplitSide {
+    Float area{};
+    Float cost{};
+};
+
+// SAH cost of a split: traversal + (A_left * C_left + A_right * C_right) / A_node. The one formula every candidate
+// and every finished node is priced by, so that a leaf, a binned split, a kind split and halving compare on one scale.
+[[nodiscard]] constexpr Float split_cost(Float traversal_cost, SplitSide left, SplitSide right, Float node_area) noexcept {
+    return traversal_cost + (left.area * left.cost + right.area * right.cost) / node_area;
+}
+
 // Best split found for one node. Defaults to "none": cost infinity loses every comparison.
 struct SplitCandidate {
     Float cost{infinity};
@@ -258,7 +270,6 @@ private:
     }
 
     // Sweeps the bin_count - 1 boundaries between bins and returns the cheapest one.
-    // SAH cost of a split: traversal + (A_left * C_left + A_right * C_right) / A_node, where C is a side's summed price.
     // The division by A_node is a constant factor across candidates, but it is what puts the result on
     // the same scale as a leaf's summed price, which build_recursive compares against.
     [[nodiscard]] SplitCandidate best_split(const std::array<Bin, bvh_max_bin_count>& bins, Float node_area) const {
@@ -297,9 +308,10 @@ private:
 
             // Empty sides are skipped, so a candidate that survives always splits the node in two.
             if (left_count[i - 1] != 0 && n != 0) {
-                const Float left_contrib = left_area[i - 1] * left_cost[i - 1];
-                const Float right_contrib = acc.surface_area() * right_cost;
-                const Float cost = settings_.traversal_cost + (left_contrib + right_contrib) / node_area;
+                const Float cost = split_cost(settings_.traversal_cost, {.area = left_area[i - 1], .cost = left_cost[i - 1]},
+                                              {.area = acc.surface_area(),
+                                               .cost = right_cost},
+                                              node_area);
 
                 if (cost < best.cost) {
                     best.cost = cost;
@@ -311,9 +323,17 @@ private:
         return best;
     }
 
+    // SAH cost of halving the range where it stands: the split the fallback below takes, priced so that it has to
+    // beat a leaf like any other. It must cut where that fallback cuts, at count / 2.
+    [[nodiscard]] Float halving_cost(std::span<const PrimitiveInfo> prims, Float node_area) const {
+        const std::size_t half = prims.size() / 2;
+        const RangeSummary a = summarize(prims.first(half));
+        const RangeSummary b = summarize(prims.subspan(half));
+        return split_cost(settings_.traversal_cost, {a.bbox.surface_area(), a.cost}, {b.bbox.surface_area(), b.cost}, node_area);
+    }
+
     // Both writers address nodes_ through the index rather than a reference: build_recursive may
     // have reallocated the vector between reserving a node's slot and filling it in.
-
     void make_leaf(std::uint32_t index, const Aabb& bbox, std::size_t first, std::size_t count) {
         assert(count > 0);
 
@@ -364,6 +384,10 @@ private:
             return {.index = index, .cost = summary.cost};
         }
 
+        // Every box is padded to a positive extent, so the area the SAH divides by is never zero.
+        const Float node_area = summary.bbox.surface_area();
+        assert(node_area > 0);
+
         std::size_t mid{};
         // Out of depth budget: a leaf if one may hold the range and it is of one kind, otherwise halve
         // without consulting the SAH. Halving ends in single primitives, which are always of one kind.
@@ -377,41 +401,45 @@ private:
             // spread out is the one where separating them buys the most.
             const CentroidBounds cb = centroid_bounds_of(prims);
             const auto [axis, extent] = cb.widest_axis();
-            const Float node_area = summary.bbox.surface_area();
-
-            // A zero extent means every centroid coincides, a zero area means the box is degenerate.
-            // Neither can be binned, and the area is the SAH's denominator.
-            if (extent > 0 && node_area > 0) {
-                const BinMapping mapping{
+            SplitCandidate spatial{};
+            BinMapping mapping{};
+            if (extent > 0) {
+                mapping = {
                     .axis = axis,
                     .min = cb.min[axis],
                     .scale = static_cast<Float>(settings_.bin_count) / extent,
                     .bin_count = settings_.bin_count};
+                spatial = best_split(fill_bins(prims, mapping), node_area);
+            }
 
-                const SplitCandidate best = best_split(fill_bins(prims, mapping), node_area);
+            // By halves: priced only where neither applies - one kind, every centroid in one point - since it
+            // splits by position in the range alone.
+            const Float by_halves =
+                (!spatial.is_valid() && single_kind) ? halving_cost(prims, node_area) : infinity;
 
-                if (best.is_valid()) {
-                    // Stopping is a cost decision, not just a size one: max_leaf_size only bounds it.
-                    if (leaf_is_cheaper(count, summary.cost, best.cost)) {
-                        if (single_kind) {
-                            make_leaf(index, summary.bbox, first, count);
-                            return {.index = index, .cost = summary.cost};
-                        }
-                        // The cost says stop, but a leaf may not mix kinds: one child per kind is the
-                        // nearest the tree can come to that leaf.
-                        mid = partition_by_kind(prims);
-                    } else {
-                        mid = partition_by_bin(prims, mapping, best.bin);
-                    }
-                }
+            // A leaf competes with the cheapest split, and only a range of one kind within the size cap may
+            // become one.
+            const Float cheapest = std::min(spatial.cost, by_halves);
+            if (single_kind && leaf_is_cheaper(count, summary.cost, cheapest)) {
+                make_leaf(index, summary.bbox, first, count);
+                return {.index = index, .cost = summary.cost};
+            }
+
+            // Kinds split only where the cost would stop at a leaf that cannot mix them, or where nothing else can
+            // split. Pricing a kind split against space loses: the SAH's rays arrive from outside, and grouping a
+            // closed scene's enclosing surfaces by kind looks cheap to them and is not.
+            if (!single_kind && (!spatial.is_valid() || leaf_is_cheaper(count, summary.cost, spatial.cost))) {
+                mid = partition_by_kind(prims);
+            } else if (spatial.is_valid()) {
+                mid = partition_by_bin(prims, mapping, spatial.bin);
             }
         }
 
-        // Halving fallback. Reached when the depth budget is spent and no leaf may hold the range, or when
-        // no SAH candidate existed at all: the centroids coincide on the widest axis, the node box is
-        // degenerate, or no bin boundary separates the primitives. A candidate that does exist always leaves
-        // both sides non-empty, so mid == count is unreachable - the check stays as a guard on that invariant.
-        // Halving needs bit_width(count - 1) levels, which keeps the recursion finite and the depth inside its budget.
+        // Halving fallback. Reached when the depth budget is spent and no leaf may hold the range, or when halving is
+        // the cheapest thing left: a range of one kind whose centroids all coincide, too large or too costly for a
+        // leaf. A candidate that does exist always leaves both sides non-empty, so mid == count is unreachable - the
+        // check stays as a guard on that invariant. Halving needs bit_width(count - 1) levels, which keeps the
+        // recursion finite and the depth inside its budget.
         if (mid == 0 || mid == count) mid = count / 2;
 
         const BuiltSubtree left = build_recursive(first, mid, depth + 1); // Lands at index + 1
@@ -420,13 +448,12 @@ private:
 
         make_interior(index, summary.bbox, right.index);
 
-        // The SAH formula again, now over the children as built rather than as binned: what a ray entering this
-        // node is expected to pay. Every box is padded to a positive extent, so no node divides by zero area.
-        const Float node_area = summary.bbox.surface_area();
-        assert(node_area > 0);
-        const Float left_part = nodes_[left.index].bbox.surface_area() * left.cost;
-        const Float right_part = nodes_[right.index].bbox.surface_area() * right.cost;
-        return {.index = index, .cost = settings_.traversal_cost + (left_part + right_part) / node_area};
+        // The SAH formula again, now over the children as built rather than as binned: what a ray entering this node is expected to pay.
+        return {.index = index,
+                .cost = split_cost(settings_.traversal_cost,
+                                   {.area = nodes_[left.index].bbox.surface_area(), .cost = left.cost},
+                                   {.area = nodes_[right.index].bbox.surface_area(), .cost = right.cost},
+                                   node_area)};
     }
 };
 
