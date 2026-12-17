@@ -49,11 +49,14 @@ inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhNode::c
 
 // What testing one primitive of each kind costs, in the units of traversal_cost. An instance's figure is
 // the toll for entering it - moving the ray into its space - and leaves out the tree behind it.
+// The defaults were measured on the benchmark scenes with today's scalar kernels by scripts/sweep-bvh.sh: one
+// node visit per primitive test, four per instance entry. Cheaper primitives won on average but lost a mixed scene
+// by more than the noise. Faster kernels move these figures, so the sweep is rerun when the kernels change.
 struct PrimitiveCosts {
-    Float sphere{8.0_f};
-    Float quad{8.0_f};
-    Float triangle{8.0_f};
-    Float instance{8.0_f};
+    Float sphere{1.0_f};
+    Float quad{1.0_f};
+    Float triangle{1.0_f};
+    Float instance{4.0_f};
 
     [[nodiscard]] constexpr Float of(PrimitiveKind kind) const noexcept {
         switch (kind) {
@@ -76,7 +79,7 @@ struct BvhBuildSettings {
     Float traversal_cost{1.0_f};
     PrimitiveCosts intersection_cost{}; // The table a level prices its primitives by; the topology build reads only the prices it is handed
     int bin_count{12};
-    int max_leaf_size{4};
+    int max_leaf_size{8}; // Binds only once primitives cost no more than a node visit; past it a leaf is not representable
 
     // Cap on node depth. A node that could no longer afford an SAH split under it is halved instead,
     // so a tree over n primitives is at most max(depth_limit, ceil(log2 n)) deep.

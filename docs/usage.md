@@ -76,10 +76,10 @@ Every value is checked and refused when out of range, never clamped, and
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--bvh-traversal-cost` | 1 | SAH price of visiting an interior node. |
-| `--bvh-sphere-cost`, `--bvh-quad-cost`, `--bvh-triangle-cost` | 8 | SAH price of testing one primitive of that kind. |
-| `--bvh-instance-cost` | 8 | SAH price of entering an instance, its own tree excluded. |
+| `--bvh-sphere-cost`, `--bvh-quad-cost`, `--bvh-triangle-cost` | 1 | SAH price of testing one primitive of that kind. |
+| `--bvh-instance-cost` | 4 | SAH price of entering an instance, its own tree excluded. |
 | `--bvh-bins` | 12 | Bins a split is chosen from, 2 to 32. |
-| `--bvh-max-leaf` | 4 | Most primitives a leaf may hold, 1 to 65535. |
+| `--bvh-max-leaf` | 8 | Most primitives a leaf may hold, 1 to 65535. |
 
 The prices are relative: scaling all of them by one factor builds the same tree.
 

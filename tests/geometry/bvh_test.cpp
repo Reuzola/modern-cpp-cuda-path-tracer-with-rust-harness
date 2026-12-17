@@ -700,9 +700,10 @@ TEST_CASE("a depth limit caps the tree without changing a single answer", "[geom
 
     SECTION("a limit no tree can meet halves from the root") {
         // Every node is over budget, so no SAH split is ever taken. Halving 500 primitives reaches ranges
-        // of three and four after seven levels, and those fit the default leaf size of four: 128 leaves,
-        // all at depth 7. The exact shape is what proves the SAH was bypassed at every node.
-        const TopLevelBvh halved = scene.build(BvhBuildSettings{.depth_limit = 1});
+        // of three and four after seven levels, and those fit a leaf size of four, stated here rather than
+        // taken from the defaults: 128 leaves, all at depth 7. The exact shape is what proves the SAH was
+        // bypassed at every node.
+        const TopLevelBvh halved = scene.build(BvhBuildSettings{.max_leaf_size = 4, .depth_limit = 1});
 
         REQUIRE(halved.topology().max_depth == 7);
         REQUIRE(halved.topology().leaf_count == 128);
@@ -891,12 +892,14 @@ TEST_CASE("a build over one kind labels every leaf with it", "[geometry][bvh]") 
 }
 
 TEST_CASE("a range whose centroids coincide is a leaf unless halving it is cheaper", "[geometry][bvh][cost]") {
-    // Default prices, traversal 1 against 8 per primitive. No centroid spread exists to bin, so halving is the
-    // only split left, and it has to beat the leaf on cost like any other.
+    // Traversal 1 against 8 per primitive, stated rather than taken from the defaults, which the arithmetic
+    // below depends on. No centroid spread exists to bin, so halving is the only split left, and it has to
+    // beat the leaf on cost like any other.
+    const BvhBuildSettings eight{.intersection_cost = {.sphere = 8.0_f, .quad = 8.0_f, .triangle = 8.0_f, .instance = 8.0_f}};
     SECTION("identical boxes: halving buys nothing, so they stay in one leaf") {
         // Leaf 3*8 = 24; halves of one and two boxes of area 6: 1 + (6*8 + 6*16)/6 = 25.
         const std::vector boxes(3, Aabb(Point3(0, 0, 0), Point3(1, 1, 1)));
-        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind);
+        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind, eight);
 
         REQUIRE(build.topology.nodes.size() == 1);
         REQUIRE(build.topology.nodes[0].count == 3);
@@ -910,7 +913,7 @@ TEST_CASE("a range whose centroids coincide is a leaf unless halving it is cheap
             Aabb(Point3(-1, -1, -1), Point3(1, 1, 1)),
             Aabb(Point3(-1, -1, -1), Point3(1, 1, 1)),
         };
-        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind);
+        const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind, eight);
         const std::vector<pt::BvhNode>& nodes = build.topology.nodes;
 
         REQUIRE(nodes.size() == 3);
