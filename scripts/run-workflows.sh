@@ -1,34 +1,15 @@
 #!/usr/bin/env bash
+# Runs every CMake workflow preset, or only those named, and prints a pass/fail
+# table at the end. A failure does not stop the run.
+# Each step gets one line on the terminal; the full output goes to
+# out/workflows/<preset>.log, which is kept only if the workflow fails.
+# --jobs N runs up to N tests at once (default 1); only the test step uses it.
+# Exit status: 0 all passed, 1 some failed, 2 could not run, 130 interrupted.
 #
-# Runs every CMake workflow preset in turn - configure, build and test for each
-# configuration - and prints one pass/fail table at the end.
-#
-# A single workflow preset cannot do this: CMake allows one configure step per
-# workflow, and a workflow cannot call another. A preset file that tries is
-# rejected whole, which would break every other preset in it as well.
-#
-# The list comes from CMake rather than from this script, so a preset added to
-# CMakePresets.json (or to a local CMakeUserPresets.json) is picked up without
-# editing anything here. Naming presets on the command line runs only those, in
-# the order given.
-#
-# A failure does not stop the run. Every workflow has its own build directory,
-# so one configuration failing says nothing about the next, and a run this long
-# should report every failure at once rather than one per attempt.
-#
-# Each workflow's output goes to the terminal and to out/workflows/<preset>.log.
-# A log is deleted once its workflow passes, so the logs left behind are the
-# failures' evidence.
-#
-# Exit status: 0 every workflow passed, 1 at least one failed, 2 the script
-# could not run them. An interrupted run still prints the table so far, and
-# exits 130 as the shell would.
-#
-# Usage: scripts/run-workflows.sh [preset ...]
+# Usage: scripts/run-workflows.sh [--jobs N] [preset ...]
 
 set -euo pipefail
 
-# Same root resolution as the other scripts. It matters more here than in most:
 # `cmake --workflow` reads the presets from the working directory.
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd -- "${script_dir}/.." && pwd)
@@ -36,6 +17,7 @@ cd "${repo_root}"
 
 log_dir="out/workflows"
 
+jobs=1
 selected=()
 
 while [[ $# -gt 0 ]]; do
@@ -43,6 +25,18 @@ while [[ $# -gt 0 ]]; do
     -h | --help)
         sed -n '2,/^$/s/^# \?//p' "${BASH_SOURCE[0]}"
         exit 0
+        ;;
+    --jobs)
+        if [[ $# -lt 2 ]]; then
+            echo "error: --jobs needs a number" >&2
+            exit 2
+        fi
+        jobs=$2
+        shift 2
+        ;;
+    --jobs=*)
+        jobs=${1#--jobs=}
+        shift
         ;;
     -*)
         echo "error: unknown option '$1'" >&2
@@ -55,33 +49,34 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ ! "${jobs}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "error: --jobs takes a positive whole number, not '${jobs}'" >&2
+    exit 2
+fi
+
+# The workflow starts ctest itself; this variable is the only way in.
+export CTEST_PARALLEL_LEVEL="${jobs}"
+
 if ! command -v cmake >/dev/null 2>&1; then
     echo "error: 'cmake' not found on PATH" >&2
     exit 2
 fi
 
-# Every preset resolves its toolchain file through this variable, and CMake's
-# error when it is unset does not say so. Left to CMake, it would surface as
-# one baffling configure failure per workflow.
+# CMake's own error for an unset VCPKG_ROOT does not say so.
 if [[ -z "${VCPKG_ROOT:-}" ]]; then
     echo "error: VCPKG_ROOT is not set" >&2
     echo "hint:  export VCPKG_ROOT=/path/to/vcpkg  (see docs/building.md)" >&2
     exit 2
 fi
 
-# CMake's own listing rather than a parse of the JSON: it resolves includes and
-# CMakeUserPresets.json, leaves hidden presets out, and rejects an invalid
-# preset file here, before anything has been built.
+# CMake's listing resolves includes and user presets and skips hidden ones.
 if ! listing=$(cmake --workflow --list-presets 2>&1); then
     echo "error: cmake could not read the workflow presets" >&2
     printf '%s\n' "${listing}" | sed 's/^/    /' >&2
     exit 2
 fi
 
-# Each preset is listed as `  "name"`, followed by ` - display name` when it has
-# one. This is CMake's human-readable wording, and there is no machine-readable
-# form of it; if the wording ever changes, nothing matches and the check below
-# fails loudly rather than running an empty set.
+# Lines look like `  "name" - display name`; no match fails loudly below.
 available=()
 while IFS= read -r line; do
     if [[ "${line}" =~ ^\ +\"([^\"]+)\" ]]; then
@@ -103,9 +98,7 @@ else
         known["${preset}"]=1
     done
 
-    # Every name is checked before anything runs: a typo in the last name should
-    # not surface an hour into the run. A name given twice is a typo too, rather
-    # than a request to build the same directory again.
+    # Check every name before anything runs; a duplicate counts as a typo.
     invalid=false
     for preset in "${selected[@]}"; do
         if [[ -z "${preset}" || -z "${known[${preset}]:-}" ]]; then
@@ -127,8 +120,6 @@ fi
 
 total=${#selected[@]}
 
-# Wide enough for the longest name, so the table lines up whatever the presets
-# are called.
 name_width=0
 for preset in "${selected[@]}"; do
     if (( ${#preset} > name_width )); then
@@ -145,16 +136,87 @@ format_duration() {
     fi
 }
 
-# One entry per workflow that ran, in run order. Indices line up with
-# `selected`; a preset past the end of these never started.
+# CMake, Ninja and CTest wording; a mismatch only leaves a line undrawn.
+step_pattern='^Executing workflow step [0-9]+ of [0-9]+: ([a-z]+) preset '
+build_pattern='^\[ *[0-9]+(/[0-9]+|%)\] '
+test_pattern='^ *([0-9]+/[0-9]+) +Test +#[0-9]+: (.*) \.{3,} *(.*)$'
+
+# Redraws the line in place, eliding the middle so it never wraps.
+draw_progress() {
+    shown=$1
+
+    if [[ "${on_terminal}" == true ]]; then
+        local text=$1
+        if (( ${#text} > width )); then
+            local head=$(( (width - 3) / 2 ))
+            local tail=$(( width - 3 - head ))
+            text="${text:0:head}...${text:${#text}-tail}"
+        fi
+        printf '\r%s\033[K' "${text}"
+    fi
+}
+
+end_progress() {
+    if [[ "${on_terminal}" == true ]]; then
+        printf '\n'
+    else
+        printf '%s\n' "${shown}"
+    fi
+}
+
+# A subshell, so it can ignore Ctrl-C and still finish its line; always exits 0.
+show_progress() (
+    trap '' INT
+
+    on_terminal=false
+    width=0
+    shown=""
+    step=""
+
+    if [[ -t 1 ]]; then
+        on_terminal=true
+        read -r _ width < <(stty size 2>/dev/null </dev/tty) || true
+        if [[ ! "${width}" =~ ^[0-9]+$ ]]; then
+            width=80
+        fi
+        # One column spare, or some terminals erase the last character.
+        width=$((width - 1))
+        if (( width < 10 )); then
+            width=10
+        fi
+    fi
+
+    while IFS= read -r line; do
+        if [[ "${line}" =~ ${step_pattern} ]]; then
+            if [[ -n "${step}" ]]; then
+                end_progress
+            fi
+            step=${BASH_REMATCH[1]}
+            draw_progress "==> ${step}"
+        elif [[ "${step}" == build && "${line}" =~ ${build_pattern} ]]; then
+            draw_progress "==> build ${line}"
+        elif [[ "${step}" == test && "${line}" =~ ${test_pattern} ]]; then
+            outcome=${BASH_REMATCH[3]}
+            while [[ "${outcome}" == *"  "* ]]; do
+                outcome=${outcome//  / }
+            done
+            draw_progress "==> test [${BASH_REMATCH[1]}] ${BASH_REMATCH[2]} ${outcome}"
+        fi
+    done
+
+    if [[ -n "${step}" ]]; then
+        end_progress
+    fi
+
+    exit 0
+)
+
+# Indices match `selected`; a preset past the end never started.
 verdicts=()
 durations=()
 failed_steps=()
 
-# Ctrl-C reaches cmake and its children directly, since they share the
-# terminal's process group; trapping it here only keeps this script alive long
-# enough to print the table. Children start with the default disposition, so
-# the trap does not make them ignore it.
+# Ctrl-C reaches cmake directly; this only keeps the script alive for the table.
 interrupted=false
 trap 'interrupted=true' INT
 
@@ -174,10 +236,8 @@ for preset in "${selected[@]}"; do
 
     start=${SECONDS}
 
-    # Piped through tee, so Ninja is not writing to a terminal: it prints one
-    # line per step instead of redrawing a status line, which is also what keeps
-    # the log readable. pipefail makes the status cmake's, not tee's.
-    if cmake --workflow --preset "${preset}" 2>&1 | tee "${log}"; then
+    # Into a pipe, Ninja prints a line per compile or link instead of redrawing.
+    if cmake --workflow --preset "${preset}" 2>&1 | tee "${log}" | show_progress; then
         code=0
     else
         code=$?
@@ -195,9 +255,7 @@ for preset in "${selected[@]}"; do
     else
         verdicts+=("FAILED")
 
-        # The step CMake announced last is the one that failed. Informational
-        # only - the verdict above comes from the exit status - so a change in
-        # CMake's wording costs this column and nothing else.
+        # Informational only; the verdict comes from the exit status.
         step=$(sed -n 's/^Executing workflow step [0-9]* of [0-9]*: \([a-z]*\) preset .*/\1/p' "${log}" | tail -n 1)
         failed_steps+=("${step:-?}")
     fi
