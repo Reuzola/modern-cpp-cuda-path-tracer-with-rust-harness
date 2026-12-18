@@ -46,7 +46,7 @@ inline constexpr int bvh_max_depth = 64;
 inline constexpr int bvh_max_bin_count = 32;
 
 // Children per interior node of every tree a query walks: the branching factor the benchmark record reports.
-inline constexpr int bvh_width = 2;
+inline constexpr std::size_t bvh_width = 2;
 
 // Most primitives one leaf can name: the width of BvhLeaf::count.
 inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhLeaf::count)>::max();

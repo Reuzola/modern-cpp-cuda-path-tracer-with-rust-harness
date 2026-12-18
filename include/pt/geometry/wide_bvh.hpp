@@ -1,0 +1,164 @@
+#pragma once
+#include "pt/geometry/bvh.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
+#include "pt/math/aabb.hpp"
+#include "pt/math/constants.hpp"
+#include "pt/math/interval.hpp"
+#include "pt/math/scalar.hpp"
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <type_traits>
+#include <vector>
+
+namespace pt {
+
+namespace detail {
+
+// Every entry of all three axes set to value: the bounds of a node whose slots are all empty.
+template <std::size_t Width>
+[[nodiscard]] constexpr std::array<std::array<Float, Width>, 3> filled_slabs(Float value) noexcept {
+    std::array<Float, Width> row{};
+    row.fill(value);
+    return {row, row, row};
+}
+
+} // namespace detail
+
+// Widths a wide tree is built for: 2 is the binary tree with its leaves folded
+// into their parents, 4 and 8 the float lanes of 128- and 256-bit vector registers.
+template <std::size_t Width>
+concept BvhWidth = Width == 2 || Width == 4 || Width == 8;
+
+// One slot of a wide node: nothing, another node, or a leaf. Eight bytes, a leaf's
+// own: a count of zero marks a node, and a node index no array can reach marks nothing.
+class BvhChild {
+public:
+    constexpr BvhChild() noexcept = default; // empty
+
+    [[nodiscard]] static constexpr BvhChild from_node(std::uint32_t node) noexcept {
+        assert(node != no_node);
+        BvhChild child;
+        child.ref_.offset = node;
+        return child;
+    }
+
+    [[nodiscard]] static constexpr BvhChild from_leaf(BvhLeaf leaf) noexcept {
+        assert(leaf.count > 0);
+        BvhChild child;
+        child.ref_ = leaf;
+        return child;
+    }
+
+    [[nodiscard]] constexpr bool is_leaf() const noexcept { return ref_.count > 0; }
+    [[nodiscard]] constexpr bool is_node() const noexcept { return ref_.count == 0 && ref_.offset != no_node; }
+    [[nodiscard]] constexpr bool is_empty() const noexcept { return ref_.count == 0 && ref_.offset == no_node; }
+
+    [[nodiscard]] constexpr std::uint32_t node() const noexcept {
+        assert(is_node());
+        return ref_.offset;
+    }
+
+    [[nodiscard]] constexpr BvhLeaf leaf() const noexcept {
+        assert(is_leaf());
+        return ref_;
+    }
+
+    friend constexpr bool operator==(const BvhChild&, const BvhChild&) noexcept = default;
+
+private:
+    // The offset of an empty slot: no node array is ever that long
+    static constexpr std::uint32_t no_node = std::numeric_limits<std::uint32_t>::max();
+    BvhLeaf ref_{.offset = no_node}; // A leaf when count > 0; otherwise offset is a node index, or no_node
+};
+
+static_assert(sizeof(BvhChild) == 8);
+static_assert(std::is_trivially_copyable_v<BvhChild>);
+
+// One node of a wide BVH: up to Width children, each a box and a reference. Bounds are stored per axis and per
+// side, one entry per child, so one vector load reads the same bound of every child. Leaves live in their parent's
+// slots and have no node of their own. Valid slots come first; the rest hold the empty box, which no slab test
+// accepts - (+inf - o) and (-inf - o) are infinite, never the 0 that turns 0 * inf into NaN - so a traversal may
+// test every slot without reading its reference.
+template <std::size_t Width>
+    requires BvhWidth<Width>
+struct WideBvhNode {
+    std::array<std::array<Float, Width>, 3> lower = detail::filled_slabs<Width>(+infinity);
+    std::array<std::array<Float, Width>, 3> upper = detail::filled_slabs<Width>(-infinity);
+    std::array<BvhChild, Width> children{};
+
+    // One slot's box. Assigned interval by interval: Aabb's interval constructor
+    // pads, and a stored box is already padded, so padding it again would move it.
+    [[nodiscard]] constexpr Aabb child_bounds(std::size_t slot) const noexcept {
+        assert(slot < Width);
+        Aabb box;
+        box.x = Interval(lower[0][slot], upper[0][slot]);
+        box.y = Interval(lower[1][slot], upper[1][slot]);
+        box.z = Interval(lower[2][slot], upper[2][slot]);
+        return box;
+    }
+
+    // Fills one slot, in order: slot k is written only after slot k - 1.
+    constexpr void set_child(std::size_t slot, const Aabb& bounds, BvhChild child) noexcept {
+        assert(slot < Width);
+        assert(slot == 0 || !children[slot - 1].is_empty());
+
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            lower[axis][slot] = bounds.axis_interval(static_cast<int>(axis)).min;
+            upper[axis][slot] = bounds.axis_interval(static_cast<int>(axis)).max;
+        }
+        children[slot] = child;
+    }
+
+    // Slots in use: the valid ones are packed first.
+    [[nodiscard]] constexpr std::size_t child_count() const noexcept {
+        return static_cast<std::size_t>(std::ranges::find(children, true, &BvhChild::is_empty) - children.begin());
+    }
+};
+
+// No padding at any width: a node is its slots and nothing else, and it is copied to a device buffer as it is.
+static_assert(sizeof(WideBvhNode<2>) == 2 * (6 * sizeof(Float) + sizeof(BvhChild)));
+static_assert(sizeof(WideBvhNode<4>) == 4 * (6 * sizeof(Float) + sizeof(BvhChild)));
+static_assert(sizeof(WideBvhNode<8>) == 8 * (6 * sizeof(Float) + sizeof(BvhChild)));
+static_assert(std::is_trivially_copyable_v<WideBvhNode<4>>);
+
+// A wide tree without its primitives, as a collapse leaves it. The same
+// questions as BvhTopology, answered for a format that keeps leaves in their parents.
+template <std::size_t Width>
+    requires BvhWidth<Width>
+struct WideBvhTopology {
+    std::vector<WideBvhNode<Width>> nodes; // Depth first; nodes[0] is the root whenever the root is a node
+    BvhChild root{};                       // Empty, the tree's only leaf, or node 0
+    Aabb bounds;                           // Root box; the empty box when the tree is empty
+    std::size_t leaf_count{};
+    int max_depth{};  // Deepest node, the root at 0; leaves live in their parents and add no depth
+    Float sah_cost{}; // The binary build's figure: the cost model the tree was shaped by
+
+    // Whether the tree holds no primitive. Asked here rather than read off `nodes`: a format that keeps its
+    // leaves in their parents holds no node at all for a tree that is one leaf.
+    [[nodiscard]] bool empty() const noexcept { return root.is_empty(); }
+
+    // Root bounds, or an empty box when the tree is empty.
+    [[nodiscard]] Aabb bounding_box() const noexcept { return bounds; }
+
+    // The run the whole tree is when it is a single leaf; nothing otherwise, an empty tree included.
+    [[nodiscard]] std::optional<BvhLeaf> root_leaf() const noexcept {
+        if (!root.is_leaf()) return std::nullopt;
+        return root.leaf();
+    }
+};
+
+/// Rebuilds a binary tree as a wide one, without changing a leaf. Each wide node starts from a binary interior
+/// node's two children and opens, one at a time, the interior child with the largest surface area - the one a ray
+/// entering the node is likeliest to visit - until it is full or holds only leaves. An opened child is replaced in
+/// place by its two children, so the leaves keep the binary tree's depth-first order. Instantiated for every width
+/// BvhWidth allows.
+template <std::size_t Width>
+    requires BvhWidth<Width>
+[[nodiscard]] WideBvhTopology<Width> collapse_bvh(const BvhTopology& binary);
+
+} // namespace pt

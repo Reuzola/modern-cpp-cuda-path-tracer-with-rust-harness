@@ -37,6 +37,7 @@ add_executable(pathtracer_tests
   geometry/sphere_test.cpp
   geometry/top_level_bvh_test.cpp
   geometry/triangle_test.cpp
+  geometry/wide_bvh_test.cpp
 
   textures/image_texture_test.cpp
   textures/perlin_test.cpp
