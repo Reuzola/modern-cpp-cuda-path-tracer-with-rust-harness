@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::path::Path;
 
 // Must match the record's schema_version exactly; an additive change bumps it too.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,6 +76,9 @@ pub struct Memory {
 #[serde(deny_unknown_fields)]
 pub struct Bvh {
     pub trees: u64,
+
+    /// Most children one node holds. Like the settings, a difference is what an A/B run measures, never a reason to refuse the pair.
+    pub width: u32,
     pub nodes: u64,
     pub leaves: u64,
     pub max_depth: u32,
@@ -89,6 +92,8 @@ pub struct Bvh {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Traversal {
+    /// Nodes the traversal loop entered: one per step, leaf or interior.
+    pub node_visits: u64,
     pub node_tests: u64,
     pub leaf_tests: u64,
     pub instance_entries: u64,
@@ -230,6 +235,7 @@ mod tests {
         assert_eq!(record.timing.primary_rays, 1_440_000);
         assert_eq!(record.memory.peak_rss_bytes, Some(9_961_472));
         assert_eq!(record.bvh.nodes, 15);
+        assert_eq!(record.bvh.width, 2);
         assert_eq!(record.bvh.sah_cost, 31.25);
         assert_eq!(record.bvh.settings.traversal_cost, 1.0);
         assert_eq!(record.bvh.settings.intersection_cost.instance, 8.0);
@@ -252,6 +258,7 @@ mod tests {
         let counters = stats
             .traversal
             .expect("the instrumented pass carries counters");
+        assert_eq!(counters.node_visits, 63_124_856);
         assert_eq!(counters.node_tests, 104_549_521);
         assert_eq!(counters.leaf_tests, 10_912_061);
         assert_eq!(counters.instance_entries, 1_578_121);
@@ -281,7 +288,7 @@ mod tests {
 
     #[test]
     fn a_newer_schema_version_is_rejected_with_its_line() {
-        let newer = TIMING_RECORD.replace(r#""schema_version":3"#, r#""schema_version":4"#);
+        let newer = TIMING_RECORD.replace(r#""schema_version":4"#, r#""schema_version":5"#);
         let file = format!("{TIMING_RECORD}\n{newer}\n");
 
         let err = load(&file).expect_err("a version this tool does not know cannot be read");
@@ -296,7 +303,7 @@ mod tests {
             panic!("{err}")
         };
         assert_eq!(line, 2);
-        assert_eq!(found, 4);
+        assert_eq!(found, 5);
         assert_eq!(expected, SCHEMA_VERSION);
     }
 
@@ -305,8 +312,8 @@ mod tests {
     #[test]
     fn a_newer_version_is_reported_before_its_unknown_fields_are() {
         let newer = TIMING_RECORD.replace(
-            r#""schema_version":3"#,
-            r#""schema_version":4,"cache_misses":17"#,
+            r#""schema_version":4"#,
+            r#""schema_version":5,"cache_misses":17"#,
         );
 
         let err = load(&newer).expect_err("the version is checked before the shape");
@@ -322,8 +329,8 @@ mod tests {
     #[test]
     fn an_unknown_field_at_the_current_version_is_an_error() {
         let extended = TIMING_RECORD.replace(
-            r#""schema_version":3"#,
-            r#""schema_version":3,"cache_misses":17"#,
+            r#""schema_version":4"#,
+            r#""schema_version":4,"cache_misses":17"#,
         );
 
         let err = load(&extended).expect_err("an unannounced field cannot be accepted");

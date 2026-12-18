@@ -139,6 +139,17 @@ fn tests_per_ray(record: Option<&Record>) -> Option<f64> {
     Some(total_tests as f64 / traversal.ray_queries as f64)
 }
 
+// The steps a query took: nodes read, whatever each one tested.
+// Kept out of tests/ray, which already counts the boxes a step tests.
+fn visits_per_ray(record: Option<&Record>) -> Option<f64> {
+    let traversal = record?.traversal.as_ref()?;
+    if traversal.ray_queries == 0 {
+        return None;
+    }
+
+    Some(traversal.node_visits as f64 / traversal.ray_queries as f64)
+}
+
 fn ray_queries(record: Option<&Record>) -> Option<f64> {
     let traversal = record?.traversal.as_ref()?;
     Some(traversal.ray_queries as f64)
@@ -197,6 +208,14 @@ pub fn scene_deltas(pair: &ScenePair, threshold: f64) -> SceneDeltas {
             "tests/ray",
             tests_per_ray(sb),
             tests_per_ray(sc),
+            Direction::LowerIsBetter,
+            0.0,
+            threshold,
+        ),
+        metric(
+            "visits/ray",
+            visits_per_ray(sb),
+            visits_per_ray(sc),
             Direction::LowerIsBetter,
             0.0,
             threshold,
@@ -495,6 +514,7 @@ mod tests {
                 "peak RSS (MiB)",
                 "BVH build (ms)",
                 "tests/ray",
+                "visits/ray",
                 "ray queries",
                 "SAH cost",
             ]
@@ -528,6 +548,11 @@ mod tests {
         assert_close(
             find(&deltas, "tests/ray").baseline.expect("instrumented"),
             14.832_8,
+        );
+        // 63,124,856 / 7,890,607
+        assert_close(
+            find(&deltas, "visits/ray").baseline.expect("instrumented"),
+            8.0,
         );
         assert_close(
             find(&deltas, "ray queries").baseline.expect("instrumented"),
@@ -638,6 +663,33 @@ mod tests {
         assert_eq!(find(&deltas, "tests/ray").verdict, Verdict::Regression);
     }
 
+    #[test]
+    fn fewer_visits_per_ray_is_a_gain() {
+        let baseline = record(STATS_RECORD);
+        let current =
+            record(&STATS_RECORD.replace(r#""node_visits":63124856"#, r#""node_visits":40000000"#));
+        let pair = pair((None, Some(&baseline)), (None, Some(&current)));
+
+        let deltas = scene_deltas(&pair, THRESHOLD);
+
+        assert_eq!(find(&deltas, "visits/ray").verdict, Verdict::Gain);
+    }
+
+    // A wider node takes fewer steps and tests more boxes in each: the two figures move apart by design,
+    // so a step must not be counted again inside tests/ray.
+    #[test]
+    fn visits_do_not_enter_tests_per_ray() {
+        let baseline = record(STATS_RECORD);
+        let current =
+            record(&STATS_RECORD.replace(r#""node_visits":63124856"#, r#""node_visits":90000000"#));
+        let pair = pair((None, Some(&baseline)), (None, Some(&current)));
+
+        let deltas = scene_deltas(&pair, THRESHOLD);
+
+        assert_eq!(find(&deltas, "tests/ray").verdict, Verdict::Unchanged);
+        assert_eq!(find(&deltas, "visits/ray").verdict, Verdict::Regression);
+    }
+
     // Without the instrumented pass the counter columns are empty rather than
     // absent: the table keeps its shape across scenes.
     #[test]
@@ -647,8 +699,9 @@ mod tests {
 
         let deltas = scene_deltas(&pair, THRESHOLD);
 
-        assert_eq!(deltas.metrics.len(), 7);
+        assert_eq!(deltas.metrics.len(), 8);
         assert_eq!(find(&deltas, "tests/ray").baseline, None);
+        assert_eq!(find(&deltas, "visits/ray").baseline, None);
         assert_eq!(find(&deltas, "ray queries").current, None);
         assert_eq!(find(&deltas, "SAH cost").baseline, None);
         assert!(find(&deltas, "render (s)").baseline.is_some());
@@ -666,6 +719,7 @@ mod tests {
         assert_eq!(find(&deltas, "render (s)").baseline, None);
         assert_eq!(find(&deltas, "BVH build (ms)").baseline, None);
         assert!(find(&deltas, "tests/ray").baseline.is_some());
+        assert!(find(&deltas, "visits/ray").baseline.is_some());
         assert!(find(&deltas, "SAH cost").baseline.is_some());
     }
 
@@ -738,7 +792,7 @@ mod tests {
         assert_eq!(find(&deltas, "BVH build (ms)").verdict, Verdict::Regression);
     }
 
-    // Only the build time has a floor; the other six judge at any magnitude.
+    // Only the build time has a floor; the other seven judge at any magnitude.
     #[test]
     fn the_floor_does_not_reach_the_other_metrics() {
         let baseline = record(&TIMING_RECORD.replace(

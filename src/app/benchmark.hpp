@@ -11,7 +11,7 @@
 namespace pt {
 
 // Bumped on any change to the record's shape or to the meaning of a field.
-inline constexpr int benchmark_schema_version = 3;
+inline constexpr int benchmark_schema_version = 4;
 
 struct HostInfo {
     std::string cpu_model;

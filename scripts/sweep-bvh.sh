@@ -243,25 +243,29 @@ else
             [(.scene | split("/") | last | rtrimstr(".json")), $config,
              (.traversal.node_tests / .traversal.ray_queries), (.traversal.leaf_tests / .traversal.ray_queries),
              (.traversal.instance_entries / .traversal.ray_queries),
+             (.traversal.node_visits / .traversal.ray_queries),
              .bvh.nodes, .bvh.leaves, .bvh.build_ms, .bvh.sah_cost] | @tsv' "${records}" >> "${rows_file}"
     done
 
-    # One line per scene and configuration, grouped by scene, with every test per ray against the first
-    # configuration. SAH cost compares only between configurations that price alike.
+    # One line per scene and configuration, grouped by scene, with every test per ray and every step per ray
+    # against the first configuration. A step is not a test: a wider node takes fewer steps and tests more boxes
+    # in each, so the two are reported apart. SAH cost compares only between configurations that price alike.
     awk -F'\t' -v configs="${names[*]}" -v scenes="${scenes[*]}" '
-        { for (f = 3; f <= 9; f++) value[$1, $2, f] = $f }
+        { for (f = 3; f <= 10; f++) value[$1, $2, f] = $f }
         END {
             nc = split(configs, c, " ")
             ns = split(scenes, s, " ")
-            print "scene\tconfig\tnode/ray\tleaf/ray\tinst/ray\ttests/ray\ttests %\tnodes\tleaves\tbuild ms\tSAH cost"
+            print "scene\tconfig\tnode/ray\tleaf/ray\tinst/ray\ttests/ray\ttests %\tvisits/ray\tvisits %\tnodes\tleaves\tbuild ms\tSAH cost"
             for (i = 1; i <= ns; i++) {
                 ref = value[s[i], c[1], 3] + value[s[i], c[1], 4] + value[s[i], c[1], 5]
+                ref_visits = value[s[i], c[1], 6]
                 for (j = 1; j <= nc; j++) {
                     tests = value[s[i], c[j], 3] + value[s[i], c[j], 4] + value[s[i], c[j], 5]
-                    printf "%s\t%s\t%.2f\t%.3f\t%.3f\t%.2f\t%+.2f\t%d\t%d\t%.1f\t%.3f\n", s[i], c[j],
+                    visits = value[s[i], c[j], 6]
+                    printf "%s\t%s\t%.2f\t%.3f\t%.3f\t%.2f\t%+.2f\t%.2f\t%+.2f\t%d\t%d\t%.1f\t%.3f\n", s[i], c[j],
                         value[s[i], c[j], 3], value[s[i], c[j], 4], value[s[i], c[j], 5], tests,
-                        100 * (tests / ref - 1), value[s[i], c[j], 6], value[s[i], c[j], 7],
-                        value[s[i], c[j], 8], value[s[i], c[j], 9]
+                        100 * (tests / ref - 1), visits, 100 * (visits / ref_visits - 1),
+                        value[s[i], c[j], 7], value[s[i], c[j], 8], value[s[i], c[j], 9], value[s[i], c[j], 10]
                 }
             }
         }' "${rows_file}" | tee "${out_dir}/summary.tsv"

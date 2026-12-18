@@ -1,4 +1,5 @@
 #include "benchmark.hpp"
+#include "pt/geometry/bvh.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/util/stats.hpp"
 #include <algorithm>
@@ -151,6 +152,7 @@ void write_record(const BenchmarkRecord& record, std::ostream& out) {
 
     j["bvh"] = {
         {"trees", record.bvh.bvh_count},
+        {"width", bvh_width},
         {"nodes", record.bvh.node_count},
         {"leaves", record.bvh.leaf_count},
         {"max_depth", record.bvh.max_depth},
@@ -174,6 +176,7 @@ void write_record(const BenchmarkRecord& record, std::ostream& out) {
 
     if (record.traversal) {
         j["traversal"] = {
+            {"node_visits", record.traversal->node_visits},
             {"node_tests", record.traversal->node_tests},
             {"leaf_tests", record.traversal->leaf_tests},
             {"instance_entries", record.traversal->instance_entries},

@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 3,
+      "const": 4,
       "description": "Bumped on any change to the record's shape or to the meaning of a field, additive or not. A consumer requires an exact match rather than tolerating unknown or missing fields."
     },
     "scene": {
@@ -164,15 +164,20 @@
     "bvh": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["trees", "nodes", "leaves", "max_depth", "build_ms", "sah_cost", "settings"],
+      "required": ["trees", "width", "nodes", "leaves", "max_depth", "build_ms", "sah_cost", "settings"],
       "properties": {
         "trees": {
           "type": "integer",
           "minimum": 0,
           "description": "BVHs the scene built. A subtree shared by several parents is built once and counted once."
         },
-        "nodes": { "type": "integer", "minimum": 0, "description": "Entries in the flat node arrays: interior nodes plus leaves." },
-        "leaves": { "type": "integer", "minimum": 0, "description": "Leaf nodes, each holding a contiguous range of primitives." },
+        "width": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "Most children one node holds: the branching factor of every tree. Like the settings, a difference is what an A/B run measures, never a reason to refuse the pair."
+        },
+        "nodes": { "type": "integer", "minimum": 0, "description": "Nodes stored in the trees' flat arrays, summed over all trees. Whether a leaf is a node of its own or lives in its parent is the format's choice." },
+        "leaves": { "type": "integer", "minimum": 0, "description": "Leaves over all trees, each naming a contiguous run of one kind's primitives." },
         "max_depth": {
           "type": "integer",
           "minimum": 0,
@@ -213,10 +218,11 @@
     "traversal": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["node_tests", "leaf_tests", "instance_entries", "ray_queries"],
+      "required": ["node_visits", "node_tests", "leaf_tests", "instance_entries", "ray_queries"],
       "description": "Null unless build.stats_enabled is true. Counters and a timing from this record's own build are never both trustworthy.",
       "properties": {
-        "node_tests": { "type": "integer", "minimum": 0, "description": "Bounding box tests. Both children are tested before descending, leaves included." },
+        "node_visits": { "type": "integer", "minimum": 0, "description": "Nodes the traversal loop entered, and so read from a node array: one per step, leaf or interior. A tree scanned as a single leaf reads none." },
+        "node_tests": { "type": "integer", "minimum": 0, "description": "Bounding box tests of every kind: a tree's root, the children of each node visited, a medium's box." },
         "leaf_tests": { "type": "integer", "minimum": 0, "description": "Intersection tests on the primitives in BVH leaves, at every level." },
         "instance_entries": { "type": "integer", "minimum": 0, "description": "Rays moved into an instance's space to walk its tree, one per instance tested." },
         "ray_queries": { "type": "integer", "minimum": 0, "description": "Top-level hit() calls: primary rays plus every bounce." }

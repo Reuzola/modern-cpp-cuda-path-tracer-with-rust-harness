@@ -22,6 +22,7 @@
 #include "pt/scene/obj_loader.hpp"
 #include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
+#include "pt/util/stats.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/top_level_support.hpp"
 #include <algorithm>
@@ -1138,4 +1139,38 @@ TEST_CASE("a topology says what its root is without being walked", "[geometry][b
         REQUIRE_FALSE(tree.root_leaf().has_value());
         require_same_box(tree.bounding_box(), union_of(boxes));
     }
+}
+
+TEST_CASE("a query counts one visit per node it reads and two box tests per interior one", "[geometry][bvh][stats]") {
+    if constexpr (!pt::stats_enabled) {
+        SUCCEED("the counters are compiled out of this build");
+        return;
+    }
+
+    const std::vector<Aabb> boxes = random_boxes(300, 3141);
+    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind, BvhBuildSettings{.max_leaf_size = 1});
+    const Aabb bounds = union_of(boxes);
+    Sampler sampler{pt::sampler_seed(41, 0, 0)};
+
+    for (int i = 0; i < 200; ++i) {
+        const Ray r = ray_into_scene(sampler, bounds);
+        std::uint64_t leaves_entered = 0;
+
+        // A leaf that never reports keeps the interval open, so every leaf whose box the ray meets is entered.
+        pt::reset_traversal_stats();
+        static_cast<void>(pt::bvh_closest_hit(build.topology, r, visible, [&](pt::BvhLeaf, const Interval&) -> std::optional<Float> {
+            ++leaves_entered;
+            return std::nullopt;
+        }));
+        const pt::TraversalStats counts = pt::traversal_snapshot();
+
+        // Every node read is a step: the leaves the test was handed, and the interior nodes between them. The root's
+        // own box is tested once before the loop, each interior node tests its two children; a query that misses the
+        // root reads nothing and tests one box.
+        REQUIRE(counts.node_visits >= leaves_entered);
+        const std::uint64_t interior = counts.node_visits - leaves_entered;
+        REQUIRE(counts.node_tests == 1 + 2 * interior);
+    }
+
+    pt::reset_traversal_stats();
 }

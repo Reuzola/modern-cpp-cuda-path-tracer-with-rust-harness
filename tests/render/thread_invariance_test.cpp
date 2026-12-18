@@ -140,6 +140,7 @@ struct RenderOutcome {
 }
 
 void require_same_counts(const pt::TraversalStats& actual, const pt::TraversalStats& expected) {
+    REQUIRE(actual.node_visits == expected.node_visits);
     REQUIRE(actual.node_tests == expected.node_tests);
     REQUIRE(actual.leaf_tests == expected.leaf_tests);
     REQUIRE(actual.instance_entries == expected.instance_entries);
@@ -176,6 +177,7 @@ TEST_CASE("a render does not depend on the thread count", "[render][threads]") {
         // samples means a thread's share went missing even in the serial render.
         constexpr std::uint64_t samples = std::uint64_t{image_size} * image_size * samples_per_pixel;
         REQUIRE(serial.counters.ray_queries >= samples);
+        REQUIRE(serial.counters.node_visits > 0);
         REQUIRE(serial.counters.node_tests > 0);
         REQUIRE(serial.counters.leaf_tests > 0);
     } else {

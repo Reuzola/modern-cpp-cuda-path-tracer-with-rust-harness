@@ -45,6 +45,9 @@ inline constexpr int bvh_max_depth = 64;
 // Most bins one split is chosen from. They live in a fixed array, so evaluating a split allocates nothing.
 inline constexpr int bvh_max_bin_count = 32;
 
+// Children per interior node of every tree a query walks: the branching factor the benchmark record reports.
+inline constexpr int bvh_width = 2;
+
 // Most primitives one leaf can name: the width of BvhLeaf::count.
 inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhLeaf::count)>::max();
 
@@ -163,6 +166,7 @@ template <BvhLeafTest LeafTest>
     std::uint32_t current{};
 
     while (true) {
+        count_node_visit(); // One step per node read, a leaf as much as an interior node: the node array is touched either way
         const BvhNode& node = nodes[current];
         if (node.is_leaf()) {
             // The whole leaf is the test's to consume; then fall through to the pop step.

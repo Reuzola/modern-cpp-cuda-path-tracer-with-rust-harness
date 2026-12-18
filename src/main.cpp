@@ -83,11 +83,13 @@ namespace {
 
         if (stats.ray_queries > 0) {
 
+            const double visit_ratio = static_cast<double>(stats.node_visits) / static_cast<double>(stats.ray_queries);
             const double node_ratio = static_cast<double>(stats.node_tests) / static_cast<double>(stats.ray_queries);
             const double leaf_ratio = static_cast<double>(stats.leaf_tests) / static_cast<double>(stats.ray_queries);
             const double instance_ratio = static_cast<double>(stats.instance_entries) / static_cast<double>(stats.ray_queries);
 
-            pt::log_info("BVH traversal: {:.1f} node tests/ray, {:.1f} leaf tests/ray, {:.2f} instance entries/ray ({} ray queries)", node_ratio, leaf_ratio, instance_ratio, stats.ray_queries);
+            pt::log_info("BVH traversal: {:.1f} node visits/ray, {:.1f} node tests/ray, {:.1f} leaf tests/ray, {:.2f} instance entries/ray ({} ray queries)",
+                         visit_ratio, node_ratio, leaf_ratio, instance_ratio, stats.ray_queries);
         }
     }
 
