@@ -67,11 +67,14 @@ public:
             Float t_far = (ax.max - origin[axis]) * inv;
 
             // Ordered by the sign of the reciprocal rather than by comparing the two distances. A
-            // zero direction component makes one of them NaN, and NaN loses every comparison, so a
-            // distance-based test takes the wrong branch and rejects a box the ray actually touches.
-            // The sign is never NaN, so ordering by it leaves any NaN in t_far, where
-            // `t_far < ray_t.max` is false and the bound is simply left alone: the box stays
-            // conservatively accepted and the primitive test decides.
+            // zero direction component with the origin on one of that axis's faces makes 0 * inf a
+            // NaN, and NaN loses every comparison, so a distance-based test takes the wrong branch
+            // and rejects a box the ray actually touches. The sign is never NaN, but the NaN can
+            // still land on either side - which one depends on the face and on the sign of the zero.
+            // Both bound updates below are comparisons a NaN fails, so either way its bound is left
+            // alone: the box stays conservatively accepted and the primitive test decides. A
+            // vectorized version must keep that: min/max instructions are not symmetric in NaN, so
+            // their operand order has to leave the old bound on a NaN lane.
             if (inv < 0) std::swap(t_near, t_far);
 
             // Both distances carry up to gamma(3) of relative error, so the computed exit can
