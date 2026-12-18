@@ -293,7 +293,7 @@ TEST_CASE("an empty mesh builds an empty tree", "[geometry][mesh_bvh]") {
     const Mesh mesh(MeshData{}, pt::MaterialRef{});
     const TopLevelBvh tree = top_level_of({&mesh});
 
-    REQUIRE(tree.topology().nodes.empty());
+    REQUIRE(tree.topology().empty());
     REQUIRE(tree.bounding_box().x.size() < 0.0_f);
 
     HitRecord rec;

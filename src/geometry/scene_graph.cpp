@@ -118,7 +118,7 @@ template <typename Tree, typename... Args>
     const auto end = std::chrono::steady_clock::now();
 
     // One tree per bottom level and one for the top: the totals are over those, not over placements.
-    if (stats != nullptr && !tree.topology().nodes.empty()) stats->record(tree.topology(), std::chrono::duration_cast<std::chrono::nanoseconds>(end - start));
+    if (stats != nullptr && !tree.topology().empty()) stats->record(tree.topology(), std::chrono::duration_cast<std::chrono::nanoseconds>(end - start));
     return tree;
 }
 

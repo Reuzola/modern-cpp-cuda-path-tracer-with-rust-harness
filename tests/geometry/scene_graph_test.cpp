@@ -2,6 +2,7 @@
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/mesh.hpp"
@@ -328,24 +329,25 @@ TEST_CASE("a box is one leaf because its prices say so, not because a rule does"
         const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots));
 
         REQUIRE(world.bottom_levels().size() == 1);
-        const pt::BvhTopology& tree = world.bottom_levels()[0].topology();
-        REQUIRE(tree.nodes.size() == 1);
-        REQUIRE(tree.nodes[0].count == 6);
+        const std::optional<pt::BvhLeaf> leaf = world.bottom_levels()[0].topology().root_leaf();
+        REQUIRE(leaf.has_value());
+        REQUIRE(leaf->count == 6);
     }
 
     SECTION("a box alone at the top, as a medium's boundary is") {
         const std::vector<SceneNode> roots{crate};
         const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots));
 
-        REQUIRE(world.topology().nodes.size() == 1);
-        REQUIRE(world.topology().nodes[0].count == 6);
+        const std::optional<pt::BvhLeaf> leaf = world.topology().root_leaf();
+        REQUIRE(leaf.has_value());
+        REQUIRE(leaf->count == 6);
     }
 
     SECTION("a box inside a group under a transform") {
         const std::vector<SceneNode> roots{graph.add_transform(turn, graph.add_group({crate}))};
         const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots));
 
-        REQUIRE(world.bottom_levels()[0].topology().nodes.size() == 1);
+        REQUIRE(world.bottom_levels()[0].topology().root_leaf().has_value());
     }
 
     SECTION("a box beside other geometry joins its level as six quads") {
@@ -360,7 +362,7 @@ TEST_CASE("a box is one leaf because its prices say so, not because a rule does"
         const std::vector<SceneNode> roots{crate};
         const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots), nullptr, dear);
 
-        REQUIRE(world.topology().nodes.size() > 1);
+        REQUIRE_FALSE(world.topology().root_leaf().has_value());
     }
 }
 

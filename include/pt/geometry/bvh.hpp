@@ -1,4 +1,5 @@
 #pragma once
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/math/aabb.hpp"
@@ -44,8 +45,8 @@ inline constexpr int bvh_max_depth = 64;
 // Most bins one split is chosen from. They live in a fixed array, so evaluating a split allocates nothing.
 inline constexpr int bvh_max_bin_count = 32;
 
-// Most primitives one leaf can name: the width of BvhNode::count.
-inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhNode::count)>::max();
+// Most primitives one leaf can name: the width of BvhLeaf::count.
+inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhLeaf::count)>::max();
 
 // What testing one primitive of each kind costs, in the units of traversal_cost. An instance's figure is
 // the toll for entering it - moving the ray into its space - and leaves out the tree behind it.
@@ -93,6 +94,19 @@ struct BvhTopology {
     std::size_t leaf_count{};
     int max_depth{};
     Float sah_cost{}; // What the model expects a ray entering the root to pay below its box test; 0 when empty
+
+    // Whether the tree holds no primitive. Asked here rather than read off `nodes`: a format that keeps its
+    // leaves in their parents holds no node at all for a tree that is one leaf.
+    [[nodiscard]] bool empty() const noexcept { return nodes.empty(); }
+
+    // Root bounds, or an empty box when the tree is empty.
+    [[nodiscard]] Aabb bounding_box() const noexcept { return nodes.empty() ? Aabb() : nodes.front().bbox; }
+
+    // The run the whole tree is when it is a single leaf; nothing otherwise, an empty tree included.
+    [[nodiscard]] std::optional<BvhLeaf> root_leaf() const noexcept {
+        if (nodes.empty() || !nodes.front().is_leaf()) return std::nullopt;
+        return nodes.front().leaf();
+    }
 };
 
 // Scene-wide BVH statistics accumulated across all meshes, groups, and root trees.
@@ -112,11 +126,11 @@ struct BvhBuildResult {
     std::vector<std::uint32_t> primitive_order; // Leaf slot k holds input primitive primitive_order[k]
 };
 
-// A leaf test: handed a leaf and the interval still open, it reports the nearest hit it found inside
-// that interval, or nothing. What a hit records is the test's own business; traversal only narrows by t.
+// A leaf test: handed the run a leaf names and the interval still open, it reports the nearest hit it found
+// inside that interval, or nothing. What a hit records is the test's own business; traversal only narrows by t.
 template <typename F>
-concept BvhLeafTest = std::invocable<F&, const BvhNode&, const Interval&> &&
-                      std::same_as<std::invoke_result_t<F&, const BvhNode&, const Interval&>, std::optional<Float>>;
+concept BvhLeafTest = std::invocable<F&, const BvhLeaf&, const Interval&> &&
+                      std::same_as<std::invoke_result_t<F&, const BvhLeaf&, const Interval&>, std::optional<Float>>;
 
 // Iterative, distance-ordered traversal. The near child is descended into directly and the far one
 // is deferred with its entry distance, so a hit found in the near subtree can reject it later with a
@@ -152,7 +166,7 @@ template <BvhLeafTest LeafTest>
         const BvhNode& node = nodes[current];
         if (node.is_leaf()) {
             // The whole leaf is the test's to consume; then fall through to the pop step.
-            if (const std::optional<Float> t = leaf_test(node, Interval(ray_t.min, closest))) {
+            if (const std::optional<Float> t = leaf_test(node.leaf(), Interval(ray_t.min, closest))) {
                 is_hit = true;
                 closest = *t;
             }

@@ -483,7 +483,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         const pt::Sphere sphere(Point3(0.3_f, -0.2_f, 0.1_f), 1.7_f, pt::MaterialRef{});
         const std::array<LevelItem, 1> items{&sphere};
         const TopLevelBvh tree(items, {});
-        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.topology().root_leaf().has_value());
         require_crossings_as_queried(tree, 60, false);
     }
 
@@ -492,7 +492,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
         const std::vector<LevelItem> items(faces.faces.begin(), faces.faces.end());
         const TopLevelBvh tree(items, {});
-        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.topology().root_leaf().has_value());
         require_crossings_as_queried(tree, 61, false);
     }
 
@@ -500,7 +500,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         const Mesh mesh(closed_cube(), pt::MaterialRef{});
         const std::array<LevelItem, 1> items{&mesh};
         const TopLevelBvh tree(items, {}, one_leaf);
-        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.topology().root_leaf().has_value());
         require_crossings_as_queried(tree, 62, true);
     }
 
@@ -511,7 +511,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         bottoms.emplace_back(cube, one_leaf);
         const std::array<LevelItem, 1> placed{Instance(Transform::rotation_y(30.0_f), 0)};
         const TopLevelBvh tree(placed, std::move(bottoms));
-        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.topology().root_leaf().has_value());
         REQUIRE(tree.bottom_levels()[0].is_single_leaf());
         require_crossings_as_queried(tree, 63, false);
     }
@@ -524,7 +524,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         bottoms.emplace_back(quads);
         const std::array<LevelItem, 1> placed{Instance(Transform::rotation_y(30.0_f), 0)};
         const TopLevelBvh tree(placed, std::move(bottoms));
-        REQUIRE(tree.topology().nodes.size() == 1);
+        REQUIRE(tree.topology().root_leaf().has_value());
         REQUIRE(tree.bottom_levels()[0].is_single_leaf());
         require_crossings_as_queried(tree, 64, false);
     }
@@ -534,6 +534,6 @@ TEST_CASE("a tree of several leaves answers crossings through its queries", "[ge
     const Mesh mesh(closed_cube(), pt::MaterialRef{});
     const std::array<LevelItem, 1> items{&mesh};
     const TopLevelBvh tree(items, {}, BvhBuildSettings{.max_leaf_size = 1});
-    REQUIRE(tree.topology().nodes.size() > 1);
+    REQUIRE_FALSE(tree.topology().root_leaf().has_value());
     require_crossings_as_queried(tree, 65, true);
 }

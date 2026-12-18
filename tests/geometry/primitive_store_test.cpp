@@ -1,5 +1,5 @@
 #include "pt/core/hit_record.hpp"
-#include "pt/geometry/bvh_node.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/geometry/primitive_store.hpp"
@@ -59,12 +59,8 @@ const pt::TextureRef albedo{pt::TextureKind::solid_color, 0, false};
 }
 
 // Every slot of the store in one triangle leaf, as a tree with a single leaf would hand it over.
-[[nodiscard]] pt::BvhNode leaf_over(std::uint16_t count) {
-    pt::BvhNode leaf;
-    leaf.offset = 0;
-    leaf.count = count;
-    leaf.kind = PrimitiveKind::triangle;
-    return leaf;
+[[nodiscard]] pt::BvhLeaf leaf_over(std::uint16_t count) {
+    return pt::BvhLeaf{.offset = 0, .count = count, .kind = PrimitiveKind::triangle};
 }
 
 struct Expected {
@@ -74,7 +70,7 @@ struct Expected {
 };
 
 // The full round trip a tree makes: the leaf scan picks the winner, then the fill reads its attributes.
-void require_hit_reads(const PrimitiveStore& store, const pt::BvhNode& leaf, Float x, const Expected& expected) {
+void require_hit_reads(const PrimitiveStore& store, pt::BvhLeaf leaf, Float x, const Expected& expected) {
     const Ray up{Point3(x, 0, 0), Vec3(0, 0, 1)};
 
     PrimitiveHit hit;
@@ -110,7 +106,7 @@ TEST_CASE("each triangle reads its attributes from the mesh it came from", "[geo
     REQUIRE(store.add_triangle(b, 0) == 1U);
     REQUIRE(store.add_triangle(a, 1) == 2U);
 
-    const pt::BvhNode leaf = leaf_over(3);
+    const pt::BvhLeaf leaf = leaf_over(3);
     require_hit_reads(store, leaf, 0.0_f, {.slot = 0, .mat = material_a, .uv = 0.25_f});
     require_hit_reads(store, leaf, 3.0_f, {.slot = 1, .mat = material_b, .uv = 0.75_f});
     require_hit_reads(store, leaf, 6.0_f, {.slot = 2, .mat = material_a, .uv = 0.25_f});
@@ -132,7 +128,7 @@ TEST_CASE("a mesh registered after the first triangles leaves those on their own
     const std::uint32_t b = store.add_mesh(mesh_b);
     REQUIRE(store.add_triangle(b, 0) == 1U);
 
-    const pt::BvhNode leaf = leaf_over(2);
+    const pt::BvhLeaf leaf = leaf_over(2);
     require_hit_reads(store, leaf, 0.0_f, {.slot = 0, .mat = material_a, .uv = 0.25_f});
     require_hit_reads(store, leaf, 3.0_f, {.slot = 1, .mat = material_b, .uv = 0.75_f});
 }
@@ -152,12 +148,8 @@ TEST_CASE("a report replaces the whole record, its kind included", "[geometry][p
     const std::uint32_t m = store.add_mesh(mesh);
     REQUIRE(store.add_triangle(m, 0) == 0U);
 
-    pt::BvhNode sphere_leaf;
-    sphere_leaf.offset = 0;
-    sphere_leaf.count = 1;
-    sphere_leaf.kind = PrimitiveKind::sphere;
-    const pt::BvhNode triangle_leaf = leaf_over(1);
-
+    const pt::BvhLeaf sphere_leaf{.offset = 0, .count = 1, .kind = PrimitiveKind::sphere};
+    const pt::BvhLeaf triangle_leaf = leaf_over(1);
     const Ray up{Point3(0, 0, 0), Vec3(0, 0, 1)};
 
     PrimitiveHit hit;

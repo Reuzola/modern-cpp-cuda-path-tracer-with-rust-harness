@@ -1,6 +1,7 @@
 #pragma once
 #include "pt/core/hit_record.hpp"
 #include "pt/geometry/bvh.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_store.hpp"
 #include "pt/math/aabb.hpp"
@@ -28,12 +29,13 @@ public:
     void fill(const PrimitiveHit& hit, const Ray& r, HitRecord& rec) const noexcept { store_.fill(hit, r, rec); }
 
     // Whether the whole tree is its root leaf, which is what lets a scan stand in for a traversal.
-    [[nodiscard]] bool is_single_leaf() const noexcept { return topology_.nodes.size() == 1; }
+    [[nodiscard]] bool is_single_leaf() const noexcept { return topology_.root_leaf().has_value(); }
 
     // Folds every crossing of r's line with this tree into `out`. Only for a tree that is a single leaf.
     void scan_crossings(const Ray& r, LineCrossings& out) const noexcept {
-        assert(is_single_leaf());
-        store_.crossings_in_leaf(topology_.nodes[0], r, out);
+        const std::optional<BvhLeaf> root = topology_.root_leaf();
+        assert(root.has_value());
+        store_.crossings_in_leaf(*root, r, out);
     }
 
     // Root bounds, or an empty box when the tree holds no primitives.

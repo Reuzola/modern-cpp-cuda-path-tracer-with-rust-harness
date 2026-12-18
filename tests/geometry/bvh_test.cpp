@@ -1,6 +1,7 @@
 #include "pt/core/hit_record.hpp"
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/bvh.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/mesh.hpp"
@@ -390,9 +391,9 @@ void require_single_kind_leaves(const pt::BvhBuildResult& build, std::span<const
 }
 
 // The leaf-test contract is checked when the template is named, not discovered as a wrong answer later.
-static_assert(pt::BvhLeafTest<decltype([](const pt::BvhNode&, const Interval&) { return std::optional<Float>{}; })>);
-static_assert(!pt::BvhLeafTest<decltype([](const pt::BvhNode&, const Interval&) { return true; })>);
-static_assert(!pt::BvhLeafTest<decltype([](const pt::BvhNode&) { return std::optional<Float>{}; })>);
+static_assert(pt::BvhLeafTest<decltype([](pt::BvhLeaf, const Interval&) { return std::optional<Float>{}; })>);
+static_assert(!pt::BvhLeafTest<decltype([](pt::BvhLeaf, const Interval&) { return true; })>);
+static_assert(!pt::BvhLeafTest<decltype([](pt::BvhLeaf) { return std::optional<Float>{}; })>);
 
 void require_same_box(const Aabb& actual, const Aabb& expected) {
     REQUIRE(actual.x.min == expected.x.min);
@@ -1037,7 +1038,7 @@ TEST_CASE("traversal over a bare topology finds what a brute-force scan finds", 
         // Only reports that narrowed are kept: traversal accepts a leaf's answer only when it is
         // nearer than everything before it, so the last one kept is the nearest overall.
         std::optional<Float> nearest_seen;
-        const std::optional<Float> nearest = pt::bvh_closest_hit(build.topology, r, ray_t, [&](const pt::BvhNode& leaf, const Interval& open) {
+        const std::optional<Float> nearest = pt::bvh_closest_hit(build.topology, r, ray_t, [&](pt::BvhLeaf leaf, const Interval& open) {
             const std::optional<Float> t = nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), r, inv_dir, open);
             if (t) nearest_seen = t;
             return t;
@@ -1086,7 +1087,7 @@ TEST_CASE("the interval handed to leaves only ever narrows", "[geometry][bvh]") 
         const Vec3 inv_dir = reciprocal(r.direction());
 
         std::vector<Interval> seen;
-        static_cast<void>(pt::bvh_closest_hit(build.topology, r, ray_t, [&](const pt::BvhNode& leaf, const Interval& open) {
+        static_cast<void>(pt::bvh_closest_hit(build.topology, r, ray_t, [&](pt::BvhLeaf leaf, const Interval& open) {
             seen.push_back(open);
             return nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), r, inv_dir, open);
         }));
@@ -1105,11 +1106,36 @@ TEST_CASE("the interval handed to leaves only ever narrows", "[geometry][bvh]") 
 TEST_CASE("an empty topology asks no leaf", "[geometry][bvh]") {
     int calls = 0;
     const std::optional<Float> hit = pt::bvh_closest_hit(pt::BvhTopology{}, Ray(Point3(0, 0, 0), Vec3(1, 0, 0)), visible,
-                                                         [&](const pt::BvhNode&, const Interval&) -> std::optional<Float> {
+                                                         [&](pt::BvhLeaf, const Interval&) -> std::optional<Float> {
                                                              ++calls;
                                                              return 0.0_f;
                                                          });
 
     REQUIRE_FALSE(hit.has_value());
     REQUIRE(calls == 0);
+}
+
+TEST_CASE("a topology says what its root is without being walked", "[geometry][bvh]") {
+    SECTION("an empty build: no leaf, and the empty box") {
+        const pt::BvhTopology tree = pt::build_bvh_topology(std::span<const Aabb>{}, any_kind).topology;
+        REQUIRE(tree.empty());
+        REQUIRE_FALSE(tree.root_leaf().has_value());
+        REQUIRE(tree.bounding_box().x.size() < 0.0_f);
+    }
+
+    SECTION("one primitive: the root is a leaf over slot zero, of the kind it was built with") {
+        const std::array<Aabb, 1> one{Aabb(Point3(0, 0, 0), Point3(1, 2, 3))};
+        const pt::BvhTopology tree = pt::build_bvh_topology(one, pt::PrimitiveKind::quad).topology;
+        REQUIRE_FALSE(tree.empty());
+        REQUIRE(tree.root_leaf() == pt::BvhLeaf{.offset = 0, .count = 1, .kind = pt::PrimitiveKind::quad});
+        require_same_box(tree.bounding_box(), one[0]);
+    }
+
+    SECTION("a split root: no root leaf, and the union of every primitive") {
+        const std::vector<Aabb> boxes = random_boxes(64, 4242);
+        const pt::BvhTopology tree = pt::build_bvh_topology(boxes, any_kind, BvhBuildSettings{.max_leaf_size = 1}).topology;
+        REQUIRE_FALSE(tree.empty());
+        REQUIRE_FALSE(tree.root_leaf().has_value());
+        require_same_box(tree.bounding_box(), union_of(boxes));
+    }
 }

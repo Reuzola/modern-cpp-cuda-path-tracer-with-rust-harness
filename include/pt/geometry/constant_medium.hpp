@@ -30,7 +30,7 @@ public:
     [[nodiscard]] Aabb bounding_box() const noexcept { return boundary_.bounding_box(); }
 
     // Whether the boundary holds no surface at all, so that no ray is ever inside.
-    [[nodiscard]] bool empty() const noexcept { return boundary_.topology().nodes.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return boundary_.topology().empty(); }
 
 private:
     TopLevelBvh boundary_;

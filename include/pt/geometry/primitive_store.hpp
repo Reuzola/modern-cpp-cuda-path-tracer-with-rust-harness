@@ -1,6 +1,6 @@
 #pragma once
 #include "pt/core/hit_record.hpp"
-#include "pt/geometry/bvh_node.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
@@ -140,7 +140,7 @@ struct ShapeTraits<TriangleCorners> {
 // Tests one leaf's run inside `open`, narrowing as it goes. Every candidate that narrows overwrites `winner`,
 // so the last write is the leaf's nearest; returns its distance, or nothing.
 template <typename Shape>
-[[nodiscard]] std::optional<Float> closest_in_run(std::span<const Shape> shapes, const BvhNode& leaf, const Ray& r,
+[[nodiscard]] std::optional<Float> closest_in_run(std::span<const Shape> shapes, BvhLeaf leaf, const Ray& r,
                                                   const Interval& open, PrimitiveHit& winner) noexcept {
     Float closest = open.max;
     bool leaf_hit{false};
@@ -162,7 +162,7 @@ template <typename Shape>
 
 // Every crossing of one leaf's run, folded into `out`. Nothing narrows: a scan wants the second crossing too.
 template <typename Shape>
-void crossings_in_run(std::span<const Shape> shapes, const BvhNode& leaf, const Ray& r, LineCrossings& out) noexcept {
+void crossings_in_run(std::span<const Shape> shapes, BvhLeaf leaf, const Ray& r, LineCrossings& out) noexcept {
     const std::uint32_t end = leaf.offset + static_cast<std::uint32_t>(leaf.count);
     for (std::uint32_t slot = leaf.offset; slot < end; ++slot) {
         count_leaf_test();
@@ -193,10 +193,10 @@ public:
 
     // Tests one leaf of a kind this store holds inside `open`, narrowing as it goes.
     // A candidate that narrows overwrites `hit`, its kind included.
-    [[nodiscard]] std::optional<Float> closest_in_leaf(const BvhNode& leaf, const Ray& r, const Interval& open, PrimitiveHit& hit) const noexcept;
+    [[nodiscard]] std::optional<Float> closest_in_leaf(BvhLeaf leaf, const Ray& r, const Interval& open, PrimitiveHit& hit) const noexcept;
 
     // Folds every crossing of r's line with one leaf of a kind this store holds into `out`.
-    void crossings_in_leaf(const BvhNode& leaf, const Ray& r, LineCrossings& out) const noexcept;
+    void crossings_in_leaf(BvhLeaf leaf, const Ray& r, LineCrossings& out) const noexcept;
 
     // Writes the record of the candidate `hit` names. `r` must be the ray it was found with: a sphere reprojects
     // along it, and orientation is decided against it.
@@ -226,7 +226,7 @@ private:
     void fill_triangle(const Ray& r, const PrimitiveHit& hit, HitRecord& rec) const noexcept;
 };
 
-inline std::optional<Float> PrimitiveStore::closest_in_leaf(const BvhNode& leaf, const Ray& r, const Interval& open, PrimitiveHit& hit) const noexcept {
+inline std::optional<Float> PrimitiveStore::closest_in_leaf(BvhLeaf leaf, const Ray& r, const Interval& open, PrimitiveHit& hit) const noexcept {
     assert(is_primitive_kind(leaf.kind));
 
     std::optional<Float> t;
@@ -247,7 +247,7 @@ inline std::optional<Float> PrimitiveStore::closest_in_leaf(const BvhNode& leaf,
     return t;
 }
 
-inline void PrimitiveStore::crossings_in_leaf(const BvhNode& leaf, const Ray& r, LineCrossings& out) const noexcept {
+inline void PrimitiveStore::crossings_in_leaf(BvhLeaf leaf, const Ray& r, LineCrossings& out) const noexcept {
     assert(is_primitive_kind(leaf.kind));
 
     switch (leaf.kind) {

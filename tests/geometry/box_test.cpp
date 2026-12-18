@@ -2,6 +2,7 @@
 #include "pt/core/hittable.hpp"
 #include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
@@ -16,6 +17,7 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <optional>
 
 namespace {
 
@@ -61,8 +63,9 @@ TEST_CASE("a lone box is its six faces in one leaf", "[geometry][box]") {
     const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), pt::MaterialRef{}), &stats);
 
     // A single leaf holding all six: the faces are tested in a row, as a box always was.
-    REQUIRE(cube.topology().nodes.size() == 1);
-    REQUIRE(cube.topology().nodes.front().count == 6);
+    const std::optional<pt::BvhLeaf> leaf = cube.topology().root_leaf();
+    REQUIRE(leaf.has_value());
+    REQUIRE(leaf->count == 6);
     REQUIRE(stats.bvh_count == 1);
 
     // The faces are flat, so each one pads its own degenerate axis; the hull is

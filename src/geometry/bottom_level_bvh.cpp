@@ -1,6 +1,6 @@
 #include "pt/geometry/bottom_level_bvh.hpp"
 #include "pt/geometry/bvh.hpp"
-#include "pt/geometry/bvh_node.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_store.hpp"
 #include "pt/math/aabb.hpp"
@@ -23,11 +23,11 @@ BottomLevelBvh::BottomLevelBvh(std::span<const LevelItem> items, const BvhBuildS
 }
 
 std::optional<Float> BottomLevelBvh::closest(const Ray& r, const Interval& ray_t, PrimitiveHit& hit) const noexcept {
-    return bvh_closest_hit(topology_, r, ray_t, [this, &r, &hit](const BvhNode& leaf, const Interval& open) {
+    return bvh_closest_hit(topology_, r, ray_t, [this, &r, &hit](BvhLeaf leaf, const Interval& open) {
         return store_.closest_in_leaf(leaf, r, open, hit);
     });
 }
 
-Aabb BottomLevelBvh::bounding_box() const noexcept { return topology_.nodes.empty() ? Aabb() : topology_.nodes[0].bbox; }
+Aabb BottomLevelBvh::bounding_box() const noexcept { return topology_.bounding_box(); }
 
 } // namespace pt

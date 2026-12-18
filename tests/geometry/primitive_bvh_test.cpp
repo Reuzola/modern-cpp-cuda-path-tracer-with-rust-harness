@@ -293,7 +293,7 @@ TEST_CASE("a miss leaves the caller's record untouched", "[geometry][primitive_b
 TEST_CASE("an empty span builds an empty tree", "[geometry][primitive_bvh]") {
     const TopLevelBvh tree = top_level_of(std::span<const LevelItem>{});
 
-    REQUIRE(tree.topology().nodes.empty());
+    REQUIRE(tree.topology().empty());
     REQUIRE(tree.bounding_box().x.size() < 0.0_f);
 
     HitRecord rec;

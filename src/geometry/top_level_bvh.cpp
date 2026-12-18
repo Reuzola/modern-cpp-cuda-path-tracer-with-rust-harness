@@ -1,7 +1,7 @@
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/geometry/bottom_level_bvh.hpp"
 #include "pt/geometry/bvh.hpp"
-#include "pt/geometry/bvh_node.hpp"
+#include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_kind.hpp"
@@ -36,14 +36,10 @@ TopLevelBvh::TopLevelBvh(std::span<const LevelItem> items, std::vector<BottomLev
     instances_ = std::move(build.instances);
 
     // Decided once rather than per query: whether a scan can stand in for the traversal never changes.
-    if (topology_.nodes.size() == 1) {
-        if (is_primitive_kind(topology_.nodes[0].kind)) {
-            scannable_ = true;
-        } else {
-            scannable_ = std::ranges::all_of(instances_, [this](const Instance& instance) {
-                return bottom_levels_[instance.bvh()].is_single_leaf();
-            });
-        }
+    if (const std::optional<BvhLeaf> root = topology_.root_leaf()) {
+        scannable_ = is_primitive_kind(root->kind) || std::ranges::all_of(instances_, [this](const Instance& instance) {
+                         return bottom_levels_[instance.bvh()].is_single_leaf();
+                     });
     }
 }
 
@@ -52,7 +48,7 @@ bool TopLevelBvh::intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out
     // wherever it came from, so the kind of the latest report and the instance it came through name the winner
     // together. Written only by reports, which is what leaves `out` untouched on a miss.
     const std::optional<Float> found = bvh_closest_hit(
-        topology_, r, ray_t, [&](const BvhNode& leaf, const Interval& open) -> std::optional<Float> {
+        topology_, r, ray_t, [&](BvhLeaf leaf, const Interval& open) -> std::optional<Float> {
             if (is_primitive_kind(leaf.kind)) {
                 const std::optional<Float> t = store_.closest_in_leaf(leaf, r, open, out.primitive);
                 if (t) out.instance = SurfaceHit::no_instance;
@@ -85,10 +81,11 @@ bool TopLevelBvh::intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out
 
 LineCrossings TopLevelBvh::crossings(const Ray& r) const noexcept {
     LineCrossings found;
-    if (topology_.nodes.empty()) return found;
+    if (topology_.empty()) return found;
     if (!scannable_) return crossings_by_query(r);
 
-    const BvhNode& root = topology_.nodes[0];
+    // Only a tree that is one leaf is scannable.
+    const BvhLeaf root = *topology_.root_leaf();
     if (is_primitive_kind(root.kind)) {
         store_.crossings_in_leaf(root, r, found);
         return found;
@@ -131,6 +128,6 @@ LineCrossings TopLevelBvh::crossings_by_query(const Ray& r) const noexcept {
     return found;
 }
 
-Aabb TopLevelBvh::bounding_box() const noexcept { return topology_.nodes.empty() ? Aabb() : topology_.nodes[0].bbox; }
+Aabb TopLevelBvh::bounding_box() const noexcept { return topology_.bounding_box(); }
 
 } // namespace pt
