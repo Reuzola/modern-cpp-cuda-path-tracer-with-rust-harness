@@ -2,7 +2,7 @@
 #
 # Measures BVH build settings against each other on the benchmark workload.
 #
-# Every configuration is the same binary run with different renderer arguments,
+# A configuration is the default binary run with different renderer arguments,
 # so code layout is identical across them and a difference can only come from
 # the trees they build. A configuration file names one per line, followed by
 # the arguments it passes; the first is the reference the others are reported
@@ -11,6 +11,16 @@
 #     # name   renderer arguments
 #     current
 #     leaf8    --bvh-max-leaf 8
+#
+# What an argument cannot select - a compile-time choice such as the tree's
+# width - is measured from a build of its own: a leading @<build-dir> runs that
+# directory's pathtracer instead, which in --counters mode must be an
+# instrumented build. The rounds still interleave every configuration, so drift
+# falls on every binary alike; but their code layouts differ, so a cycle
+# difference within that layout noise is not a finding.
+#
+#     w2       @build/release-w2
+#     w4       @build/release-w4    --bvh-instance-cost 2
 #
 # By default each run counts user-space cycles and instructions per sample
 # through scripts/count-events.sh, which subtracts loading and tree building.
@@ -104,6 +114,7 @@ fi
 
 names=()
 config_args=()
+binaries=() # Empty where a configuration runs the default binary
 declare -A seen_config=()
 while read -r name rest; do
     if [[ -z "${name}" || "${name}" == \#* ]]; then continue; fi
@@ -119,14 +130,30 @@ while read -r name rest; do
     fi
 
     seen_config["${name}"]=1
+
+    binary=""
+    if [[ "${rest}" == @* ]]; then
+        read -r build_dir rest <<< "${rest}"
+        binary="${build_dir#@}/pathtracer"
+    fi
+
     names+=("${name}")
     config_args+=("${rest}")
+    binaries+=("${binary}")
 done < "${configs_file}"
 
 if [[ ${#names[@]} -eq 0 ]]; then
     echo "error: '${configs_file}' names no configuration" >&2
     exit 1
 fi
+
+# Checked before anything runs, like the scene names: a missing build should not cost half a sweep.
+for i in "${!names[@]}"; do
+    if [[ -n "${binaries[i]}" && ! -x "${binaries[i]}" ]]; then
+        echo "error: configuration '${names[i]}' runs '${binaries[i]}', which is not an executable" >&2
+        exit 1
+    fi
+done
 
 # The workload of each scene, from the manifest the other measurements use.
 declare -A rows=()
@@ -170,7 +197,7 @@ if [[ "${counters}" == false ]]; then
             echo "==> round ${round}/${rounds}: ${names[i]}" >&2
 
             # The table is read back from the file; on stdout it would only repeat itself.
-            scripts/count-events.sh --no-build --events cycles:u,instructions:u \
+            PATHTRACER="${binaries[i]:-${PATHTRACER:-build/release/pathtracer}}" scripts/count-events.sh --no-build --events cycles:u,instructions:u \
                 --output "${out_dir}/round-${round}/${names[i]}.tsv" "${scenes[@]}" -- "${extra[@]}" > /dev/null
         done
     done
@@ -235,7 +262,7 @@ else
         for scene_name in "${scenes[@]}"; do
             read -r scene width height spp <<< "${rows[${scene_name}]}"
             echo "==> ${names[i]}: ${scene_name}" >&2
-            "${stats_renderer}" "${scene}" --width "${width}" --height "${height}" --spp "${spp}" \
+            "${binaries[i]:-${stats_renderer}}" "${scene}" --width "${width}" --height "${height}" --spp "${spp}" \
                 --log-level warning "${thread_args[@]}" --bench --bench-runs 1 "${extra[@]}" < /dev/null >> "${records}"
         done
 
