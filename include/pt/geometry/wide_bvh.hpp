@@ -28,10 +28,14 @@ namespace pt {
 template <std::size_t Width>
 concept BvhWidth = Width == 2 || Width == 4 || Width == 8;
 
-// The width every scene tree is built at. Two for now: the binary tree in this format, which walks exactly as the
-// binary traversal did. The width that wins is chosen by measurement.
-inline constexpr std::size_t bvh_width = 2;
-static_assert(BvhWidth<bvh_width>);
+#ifndef PT_BVH_WIDTH
+#error "PT_BVH_WIDTH comes from the build: CMake defines it on pathtracer_core"
+#endif
+
+// The width every scene tree is built at, chosen at configure time. A measurement knob rather than a feature: the
+// default is the width measured fastest, and another one may change which of two equally near surfaces wins a tie.
+inline constexpr std::size_t bvh_width = PT_BVH_WIDTH;
+static_assert(BvhWidth<bvh_width>, "PT_BVH_WIDTH must be 2, 4 or 8");
 
 // One slot of a wide node: nothing, another node, or a leaf. Eight bytes, a leaf's
 // own: a count of zero marks a node, and a node index no array can reach marks nothing.

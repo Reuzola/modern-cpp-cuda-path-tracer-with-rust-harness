@@ -36,6 +36,16 @@ option(PT_DOUBLE_PRECISION "Use double as the engine's scalar type (OFF selects 
 #   cmake --preset release-stats
 option(PT_ENABLE_STATS "Collect BVH traversal statistics" OFF)
 
+# Children per node of every tree a query walks: 2, 4 or 8. A measurement knob: the default is the width measured
+# fastest, and only it renders the goldens, since another width may resolve a tie between coincident surfaces the
+# other way. Pinned in the base preset for the same reason as PT_DOUBLE_PRECISION.
+#   cmake --preset release -B build/release-w4 -DPT_BVH_WIDTH=4
+set(PT_BVH_WIDTH "2" CACHE STRING "Branching factor of the BVH every query walks (2, 4 or 8)")
+set_property(CACHE PT_BVH_WIDTH PROPERTY STRINGS 2 4 8)
+if(NOT PT_BVH_WIDTH MATCHES "^(2|4|8)$")
+  message(FATAL_ERROR "PT_BVH_WIDTH must be 2, 4 or 8, got '${PT_BVH_WIDTH}'")
+endif()
+
 # Interactive GLFW viewer. OFF by default: headless CI, golden renders and
 # release builds must not pull in a windowing/OpenGL stack.
 #   cmake --preset dev -DPT_BUILD_VIEWER=ON
@@ -210,11 +220,12 @@ target_include_directories(pathtracer_core PUBLIC
 # PUBLIC: consumers also compile as C++20.
 target_compile_features(pathtracer_core PUBLIC cxx_std_20)
 
-# Load-bearing: PT_FLOAT_AS_DOUBLE sets Float, PT_STATS gates inline bodies.
+# Load-bearing: PT_FLOAT_AS_DOUBLE sets Float, PT_STATS gates inline bodies, PT_BVH_WIDTH shapes every tree.
 # Must match across all TUs or it's an undetected ODR violation.
 target_compile_definitions(pathtracer_core PUBLIC
   $<$<BOOL:${PT_DOUBLE_PRECISION}>:PT_FLOAT_AS_DOUBLE>
   $<$<BOOL:${PT_ENABLE_STATS}>:PT_STATS>
+  PT_BVH_WIDTH=${PT_BVH_WIDTH}
 )
 
 # Echo scalar type at configure time (it affects every pixel).
