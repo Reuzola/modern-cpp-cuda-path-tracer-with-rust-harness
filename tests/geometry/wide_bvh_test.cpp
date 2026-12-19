@@ -174,7 +174,7 @@ Aabb check_node(const pt::WideBvhTopology<Width>& tree, std::span<const Aabb> or
 } // namespace
 
 TEST_CASE("a child reference is exactly one of empty, a node or a leaf", "[geometry][wide_bvh]") {
-    const BvhChild empty;
+    const BvhChild empty = BvhChild::empty();
     const BvhChild node = BvhChild::from_node(0);
     const BvhChild leaf = BvhChild::from_leaf(BvhLeaf{.offset = 7, .count = 3, .kind = PrimitiveKind::quad});
 

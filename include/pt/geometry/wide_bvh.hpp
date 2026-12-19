@@ -1,6 +1,7 @@
 #pragma once
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/bvh_leaf.hpp"
+#include "pt/geometry/primitive_kind.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -17,18 +18,6 @@
 
 namespace pt {
 
-namespace detail {
-
-// Every entry of all three axes set to value: the bounds of a node whose slots are all empty.
-template <std::size_t Width>
-[[nodiscard]] constexpr std::array<std::array<Float, Width>, 3> filled_slabs(Float value) noexcept {
-    std::array<Float, Width> row{};
-    row.fill(value);
-    return {row, row, row};
-}
-
-} // namespace detail
-
 // Widths a wide tree is built for: 2 is the binary tree with its leaves folded
 // into their parents, 4 and 8 the float lanes of 128- and 256-bit vector registers.
 template <std::size_t Width>
@@ -36,22 +25,25 @@ concept BvhWidth = Width == 2 || Width == 4 || Width == 8;
 
 // One slot of a wide node: nothing, another node, or a leaf. Eight bytes, a leaf's
 // own: a count of zero marks a node, and a node index no array can reach marks nothing.
+// Trivial, like the leaf it wraps: a stack of them is declared for free, and an empty
+// slot is one that empty() made.
 class BvhChild {
 public:
-    constexpr BvhChild() noexcept = default; // empty
+    // Uninitialized, like an int: every reference is made by one of the factories below.
+    BvhChild() noexcept = default;
+
+    [[nodiscard]] static constexpr BvhChild empty() noexcept {
+        return BvhChild(BvhLeaf{.offset = no_node, .count = 0, .kind = PrimitiveKind{}});
+    }
 
     [[nodiscard]] static constexpr BvhChild from_node(std::uint32_t node) noexcept {
         assert(node != no_node);
-        BvhChild child;
-        child.ref_.offset = node;
-        return child;
+        return BvhChild(BvhLeaf{.offset = node, .count = 0, .kind = PrimitiveKind{}});
     }
 
     [[nodiscard]] static constexpr BvhChild from_leaf(BvhLeaf leaf) noexcept {
         assert(leaf.count > 0);
-        BvhChild child;
-        child.ref_ = leaf;
-        return child;
+        return BvhChild(leaf);
     }
 
     [[nodiscard]] constexpr bool is_leaf() const noexcept { return ref_.count > 0; }
@@ -73,11 +65,34 @@ public:
 private:
     // The offset of an empty slot: no node array is ever that long
     static constexpr std::uint32_t no_node = std::numeric_limits<std::uint32_t>::max();
-    BvhLeaf ref_{.offset = no_node}; // A leaf when count > 0; otherwise offset is a node index, or no_node
+    BvhLeaf ref_; // A leaf when count > 0; otherwise offset is a node index, or no_node
+
+    // How every factory makes a reference: whole, in one step, so no field is left unwritten.
+    constexpr explicit BvhChild(BvhLeaf ref) noexcept : ref_(ref) {}
 };
 
 static_assert(sizeof(BvhChild) == 8);
-static_assert(std::is_trivially_copyable_v<BvhChild>);
+static_assert(std::is_trivial_v<BvhChild>);
+
+namespace detail {
+
+// Every entry of all three axes set to value: the bounds of a node whose slots are all empty.
+template <std::size_t Width>
+[[nodiscard]] constexpr std::array<std::array<Float, Width>, 3> filled_slabs(Float value) noexcept {
+    std::array<Float, Width> row{};
+    row.fill(value);
+    return {row, row, row};
+}
+
+// Every slot of a node empty: what a node holds until the collapse fills it.
+template <std::size_t Width>
+[[nodiscard]] constexpr std::array<BvhChild, Width> empty_children() noexcept {
+    std::array<BvhChild, Width> children; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below
+    children.fill(BvhChild::empty());
+    return children;
+}
+
+} // namespace detail
 
 // One node of a wide BVH: up to Width children, each a box and a reference. Bounds are stored per axis and per
 // side, one entry per child, so one vector load reads the same bound of every child. Leaves live in their parent's
@@ -89,7 +104,7 @@ template <std::size_t Width>
 struct WideBvhNode {
     std::array<std::array<Float, Width>, 3> lower = detail::filled_slabs<Width>(+infinity);
     std::array<std::array<Float, Width>, 3> upper = detail::filled_slabs<Width>(-infinity);
-    std::array<BvhChild, Width> children{};
+    std::array<BvhChild, Width> children = detail::empty_children<Width>();
 
     // One slot's box. Assigned interval by interval: Aabb's interval constructor
     // pads, and a stored box is already padded, so padding it again would move it.
@@ -132,7 +147,7 @@ template <std::size_t Width>
     requires BvhWidth<Width>
 struct WideBvhTopology {
     std::vector<WideBvhNode<Width>> nodes; // Depth first; nodes[0] is the root whenever the root is a node
-    BvhChild root{};                       // Empty, the tree's only leaf, or node 0
+    BvhChild root = BvhChild::empty();     // Empty, the tree's only leaf, or node 0
     Aabb bounds;                           // Root box; the empty box when the tree is empty
     std::size_t leaf_count{};
     int max_depth{};  // Deepest node, the root at 0; leaves live in their parents and add no depth
