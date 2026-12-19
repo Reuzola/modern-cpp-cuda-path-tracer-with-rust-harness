@@ -3,7 +3,6 @@
 #include "pt/geometry/bottom_level_bvh.hpp"
 #include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
-#include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/mesh.hpp"
@@ -13,6 +12,7 @@
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/geometry/triangle.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/materials/lambertian.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/materials/material_store.hpp"
@@ -323,21 +323,25 @@ TEST_CASE("a level of one mesh builds exactly the tree its triangles build", "[g
     // A mesh reaches a level as one item and is expanded there. The expansion must hand the build the same
     // bounds in the same order a build over the mesh alone sees, or a scene whose only content is a mesh
     // would get a different tree - and different counters - for nothing.
-    const std::vector<pt::BvhNode>& actual = level.topology().nodes;
-    REQUIRE(actual.size() == direct.topology.nodes.size());
-    for (std::size_t i = 0; i < actual.size(); ++i) {
-        const pt::BvhNode& a = actual[i];
-        const pt::BvhNode& e = direct.topology.nodes[i];
-        INFO("node " << i);
-        REQUIRE(a.offset == e.offset);
-        REQUIRE(a.count == e.count);
-        REQUIRE(a.kind == e.kind);
-        REQUIRE(same_bits(a.bbox.x.min, e.bbox.x.min));
-        REQUIRE(same_bits(a.bbox.x.max, e.bbox.x.max));
-        REQUIRE(same_bits(a.bbox.y.min, e.bbox.y.min));
-        REQUIRE(same_bits(a.bbox.y.max, e.bbox.y.max));
-        REQUIRE(same_bits(a.bbox.z.min, e.bbox.z.min));
-        REQUIRE(same_bits(a.bbox.z.max, e.bbox.z.max));
+    // Compared after the same collapse, slot by slot: a mesh's triangles land in the store in leaf order, so the
+    // level's rebased offsets are the build's own.
+    const pt::WideTopology expected = pt::collapse_bvh<pt::bvh_width>(direct.topology);
+    const pt::WideTopology& actual = level.topology();
+    REQUIRE(actual.root == expected.root);
+    REQUIRE(actual.nodes.size() == expected.nodes.size());
+    for (std::size_t i = 0; i < actual.nodes.size(); ++i) {
+        for (std::size_t slot = 0; slot < pt::bvh_width; ++slot) {
+            INFO("node " << i << " slot " << slot);
+            REQUIRE(actual.nodes[i].children[slot] == expected.nodes[i].children[slot]);
+            const Aabb a = actual.nodes[i].child_bounds(slot);
+            const Aabb e = expected.nodes[i].child_bounds(slot);
+            REQUIRE(same_bits(a.x.min, e.x.min));
+            REQUIRE(same_bits(a.x.max, e.x.max));
+            REQUIRE(same_bits(a.y.min, e.y.min));
+            REQUIRE(same_bits(a.y.max, e.y.max));
+            REQUIRE(same_bits(a.z.min, e.z.min));
+            REQUIRE(same_bits(a.z.max, e.z.max));
+        }
     }
 }
 

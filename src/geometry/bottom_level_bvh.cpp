@@ -3,6 +3,7 @@
 #include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_store.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"

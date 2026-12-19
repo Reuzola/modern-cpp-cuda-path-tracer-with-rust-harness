@@ -3,9 +3,9 @@
 #include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/bvh_leaf.hpp"
-#include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/scene_graph.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
@@ -46,12 +46,18 @@ const Interval visible{0.0_f, pt::infinity};
     return pt::build_levels(pt::plan_levels(roots), stats);
 }
 
-// A tree keeps no list of the objects it was built from, so its faces are counted where they live:
-// in the leaves. Interior nodes carry a count of zero, so every node can simply be summed.
+// A tree keeps no list of the objects it was built from, so its faces are counted where they live: in the leaves,
+// which sit in their parents' slots - or at the root, when the whole tree is one leaf.
 [[nodiscard]] std::size_t face_count(const TopLevelBvh& tree) {
+    const pt::WideTopology& topology = tree.topology();
+    if (const std::optional<pt::BvhLeaf> root = topology.root_leaf()) return root->count;
+
     std::size_t total = 0;
-    for (const pt::BvhNode& node : tree.topology().nodes)
-        total += node.count;
+    for (const auto& node : topology.nodes) {
+        for (const pt::BvhChild child : node.children) {
+            if (child.is_leaf()) total += child.leaf().count;
+        }
+    }
     return total;
 }
 

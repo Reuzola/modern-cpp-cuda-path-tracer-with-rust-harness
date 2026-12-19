@@ -53,6 +53,11 @@ using Width8 = std::integral_constant<std::size_t, 8>;
 const Interval visible{0.0_f, pt::infinity};
 constexpr int ray_count = 300;
 
+// The leaf-test contract is checked when the template is named, not discovered as a wrong answer later.
+static_assert(pt::BvhLeafTest<decltype([](BvhLeaf, const Interval&) { return std::optional<Float>{}; })>);
+static_assert(!pt::BvhLeafTest<decltype([](BvhLeaf, const Interval&) { return true; })>);
+static_assert(!pt::BvhLeafTest<decltype([](BvhLeaf) { return std::optional<Float>{}; })>);
+
 // Every leaf of the binary tree, in its depth-first order: the order the node array already holds them in.
 [[nodiscard]] std::vector<BvhLeaf> binary_leaves(const pt::BvhTopology& binary) {
     std::vector<BvhLeaf> leaves;

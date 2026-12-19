@@ -22,7 +22,6 @@
 #include "pt/scene/obj_loader.hpp"
 #include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
-#include "pt/util/stats.hpp"
 #include "support/reference_hittables.hpp"
 #include "support/top_level_support.hpp"
 #include <algorithm>
@@ -367,34 +366,12 @@ void require_single_kind_leaves(const pt::BvhBuildResult& build, std::span<const
            a.bbox.z.min == b.bbox.z.min && a.bbox.z.max == b.bbox.z.max;
 }
 
-[[nodiscard]] Vec3 reciprocal(const Vec3& d) {
-    return Vec3(1.0_f / d.x(), 1.0_f / d.y(), 1.0_f / d.z());
-}
-
-// Boxes as primitives in their own right: the nearest entry distance inside the interval. The slab test
-// narrows nothing itself, so the interval is narrowed here, the way a primitive's own test would be.
-[[nodiscard]] std::optional<Float> nearest_box(std::span<const Aabb> boxes, const Ray& r, const Vec3& inv_dir, Interval ray_t) {
-    std::optional<Float> nearest;
-    for (const Aabb& box : boxes) {
-        if (const std::optional<Float> t = box.intersect(r.origin(), inv_dir, ray_t)) {
-            nearest = t;
-            ray_t.max = *t;
-        }
-    }
-    return nearest;
-}
-
 [[nodiscard]] Aabb union_of(std::span<const Aabb> boxes) {
     Aabb all;
     for (const Aabb& box : boxes)
         all = Aabb(all, box);
     return all;
 }
-
-// The leaf-test contract is checked when the template is named, not discovered as a wrong answer later.
-static_assert(pt::BvhLeafTest<decltype([](pt::BvhLeaf, const Interval&) { return std::optional<Float>{}; })>);
-static_assert(!pt::BvhLeafTest<decltype([](pt::BvhLeaf, const Interval&) { return true; })>);
-static_assert(!pt::BvhLeafTest<decltype([](pt::BvhLeaf) { return std::optional<Float>{}; })>);
 
 void require_same_box(const Aabb& actual, const Aabb& expected) {
     REQUIRE(actual.x.min == expected.x.min);
@@ -477,6 +454,16 @@ SlotRange check_subtree(const pt::BvhBuildResult& build, std::span<const Aabb> b
 }
 
 constexpr int ray_count = 2000;
+
+// The binary tree the build makes of a scene's primitives, before the collapse turns it into the tree a query walks.
+// Shape is the build's business, so the shape cases read this; they ask the scene's own tree only what it must keep
+// of it. The scenes here hold spheres alone, so one kind labels them all.
+[[nodiscard]] pt::BvhBuildResult binary_of(const TestScene& scene, const BvhBuildSettings& settings = {}) {
+    std::vector<Aabb> bounds;
+    for (const Hittable* primitive : scene.list().objects())
+        bounds.push_back(primitive->bounding_box());
+    return pt::build_bvh_topology(bounds, any_kind, settings);
+}
 
 } // namespace
 
@@ -590,8 +577,10 @@ TEST_CASE("a single-primitive bvh is one leaf and still finds it", "[geometry][b
 
     // The pointer tree this replaced linked a lone primitive into both children and tested
     // it twice on every visit - docs/benchmark.md records a single-sphere scene at 1.5
-    // leaf tests per ray. A leaf is a range now: one primitive, one node, one leaf, one test.
-    REQUIRE(bvh.topology().nodes.size() == 1);
+    // leaf tests per ray. A leaf is a range now: one primitive, one leaf, one test - and it
+    // is the root itself, with no node around it.
+    REQUIRE(bvh.topology().nodes.empty());
+    REQUIRE(bvh.topology().root_leaf().has_value());
     REQUIRE(bvh.topology().leaf_count == 1);
     REQUIRE(bvh.topology().max_depth == 0);
 
@@ -628,43 +617,52 @@ TEST_CASE("the tree's shape obeys its own invariants", "[geometry][bvh]") {
         const BvhBuildSettings settings = GENERATE(BvhBuildSettings{}, BvhBuildSettings{.max_leaf_size = 1},
                                                    BvhBuildSettings{.bin_count = 2}, BvhBuildSettings{.bin_count = 32});
 
-        const TopLevelBvh bvh = scene.build(settings);
+        const pt::BvhBuildResult build = binary_of(scene, settings);
 
         // A binary tree whose interior nodes all have two children holds 2L - 1 nodes for
         // L leaves. A dangling single-child branch or a stray empty node breaks the identity,
         // and neither is visible from a hit query.
-        REQUIRE(bvh.topology().leaf_count > 0);
-        REQUIRE(bvh.topology().nodes.size() == 2 * bvh.topology().leaf_count - 1);
+        REQUIRE(build.topology.leaf_count > 0);
+        REQUIRE(build.topology.nodes.size() == 2 * build.topology.leaf_count - 1);
+
+        // The collapse keeps every leaf the build made.
+        REQUIRE(scene.build(settings).topology().leaf_count == build.topology.leaf_count);
     }
 
     SECTION("a leaf size of one puts every primitive in its own leaf") {
-        const TopLevelBvh bvh = scene.build(BvhBuildSettings{.max_leaf_size = 1});
+        const pt::BvhBuildResult build = binary_of(scene, BvhBuildSettings{.max_leaf_size = 1});
 
         // Leaves partition the primitives, so with at most one each the counts must match
         // exactly. This is the numeric proof that the build's permutation neither drops a
         // primitive nor stores one twice.
-        REQUIRE(bvh.topology().leaf_count == static_cast<std::size_t>(primitive_count));
-        REQUIRE(bvh.topology().nodes.size() == static_cast<std::size_t>(2 * primitive_count - 1));
+        REQUIRE(build.topology.leaf_count == static_cast<std::size_t>(primitive_count));
+        REQUIRE(build.topology.nodes.size() == static_cast<std::size_t>(2 * primitive_count - 1));
+        REQUIRE(scene.build(BvhBuildSettings{.max_leaf_size = 1}).topology().leaf_count == static_cast<std::size_t>(primitive_count));
     }
 
     SECTION("a traversal cost that dwarfs intersection collapses the tree into one leaf") {
         // Both gates in leaf_is_cheaper have to open: the size cap is checked first, the
         // cost second. This is the degenerate end of the parameter space, where the BVH
         // becomes a linear scan and only the leaf path of traversal runs.
-        const TopLevelBvh bvh = scene.build(BvhBuildSettings{.traversal_cost = 1.0e9_f, .max_leaf_size = 1 << 20});
+        const BvhBuildSettings settings{.traversal_cost = 1.0e9_f, .max_leaf_size = 1 << 20};
+        const pt::BvhBuildResult build = binary_of(scene, settings);
 
-        REQUIRE(bvh.topology().nodes.size() == 1);
-        REQUIRE(bvh.topology().leaf_count == 1);
-        REQUIRE(bvh.topology().max_depth == 0);
+        REQUIRE(build.topology.nodes.size() == 1);
+        REQUIRE(build.topology.leaf_count == 1);
+        REQUIRE(build.topology.max_depth == 0);
+
+        // A tree that is one leaf is that leaf at the root, with no node to read.
+        const TopLevelBvh bvh = scene.build(settings);
+        REQUIRE(bvh.topology().root_leaf().has_value());
+        REQUIRE(bvh.topology().nodes.empty());
     }
 
     SECTION("the tree stays within the traversal stack's fixed depth") {
         // The builder caps every tree at bvh_max_depth, the stack's capacity. The constructor asserts the
         // same bound, but assertions are compiled out of Release, so it is checked here as well. Deepest
         // leaf size first: a cap of one produces the tallest tree this builder can make.
-        const TopLevelBvh bvh = scene.build(BvhBuildSettings{.max_leaf_size = 1});
-
-        REQUIRE(bvh.topology().max_depth <= pt::bvh_max_depth);
+        REQUIRE(binary_of(scene, BvhBuildSettings{.max_leaf_size = 1}).topology.max_depth <= pt::bvh_max_depth);
+        REQUIRE(scene.build(BvhBuildSettings{.max_leaf_size = 1}).topology().max_depth <= pt::bvh_max_depth);
     }
 }
 
@@ -684,17 +682,18 @@ TEST_CASE("a depth limit caps the tree without changing a single answer", "[geom
         constexpr int limit = 10;
 
         // Not vacuous: unconstrained, this cloud builds deeper than the limit.
-        const TopLevelBvh unlimited = scene.build(BvhBuildSettings{.max_leaf_size = 1});
-        REQUIRE(unlimited.topology().max_depth > limit);
+        const pt::BvhBuildResult unlimited = binary_of(scene, BvhBuildSettings{.max_leaf_size = 1});
+        REQUIRE(unlimited.topology.max_depth > limit);
 
-        const TopLevelBvh capped = scene.build(BvhBuildSettings{.max_leaf_size = 1, .depth_limit = limit});
-
-        REQUIRE(capped.topology().max_depth <= limit);
+        const BvhBuildSettings settings{.max_leaf_size = 1, .depth_limit = limit};
+        const pt::BvhBuildResult capped_build = binary_of(scene, settings);
+        REQUIRE(capped_build.topology.max_depth <= limit);
 
         // Halving reorders nothing and keeps the tree binary: every sphere still in its own leaf.
-        REQUIRE(capped.topology().leaf_count == static_cast<std::size_t>(primitive_count));
-        REQUIRE(capped.topology().nodes.size() == 2 * capped.topology().leaf_count - 1);
+        REQUIRE(capped_build.topology.leaf_count == static_cast<std::size_t>(primitive_count));
+        REQUIRE(capped_build.topology.nodes.size() == 2 * capped_build.topology.leaf_count - 1);
 
+        const TopLevelBvh capped = scene.build(settings);
         for (int i = 0; i < ray_count; ++i) {
             require_same_hit(capped, scene.list(), ray_into_scene(sampler, scene.bounds()), visible);
         }
@@ -705,12 +704,14 @@ TEST_CASE("a depth limit caps the tree without changing a single answer", "[geom
         // of three and four after seven levels, and those fit a leaf size of four, stated here rather than
         // taken from the defaults: 128 leaves, all at depth 7. The exact shape is what proves the SAH was
         // bypassed at every node.
-        const TopLevelBvh halved = scene.build(BvhBuildSettings{.max_leaf_size = 4, .depth_limit = 1});
+        const BvhBuildSettings settings{.max_leaf_size = 4, .depth_limit = 1};
+        const pt::BvhBuildResult halved_build = binary_of(scene, settings);
 
-        REQUIRE(halved.topology().max_depth == 7);
-        REQUIRE(halved.topology().leaf_count == 128);
-        REQUIRE(halved.topology().nodes.size() == 255);
+        REQUIRE(halved_build.topology.max_depth == 7);
+        REQUIRE(halved_build.topology.leaf_count == 128);
+        REQUIRE(halved_build.topology.nodes.size() == 255);
 
+        const TopLevelBvh halved = scene.build(settings);
         for (int i = 0; i < ray_count; ++i) {
             require_same_hit(halved, scene.list(), ray_into_scene(sampler, scene.bounds()), visible);
         }
@@ -1017,105 +1018,6 @@ TEST_CASE("an empty input builds an empty topology", "[geometry][bvh]") {
     REQUIRE(build.primitive_order.empty());
 }
 
-TEST_CASE("traversal over a bare topology finds what a brute-force scan finds", "[geometry][bvh]") {
-    const BvhBuildSettings settings =
-        GENERATE(BvhBuildSettings{}, BvhBuildSettings{.max_leaf_size = 1}, BvhBuildSettings{.depth_limit = 1});
-
-    const std::vector<Aabb> boxes = random_boxes(300, 2718);
-    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind, settings);
-
-    // Laid out in the build's order, as any owner of a topology lays out its primitives.
-    std::vector<Aabb> ordered;
-    ordered.reserve(boxes.size());
-    for (const std::uint32_t index : build.primitive_order)
-        ordered.push_back(boxes[index]);
-
-    const Aabb bounds = union_of(boxes);
-    Sampler sampler{pt::sampler_seed(31, 0, 0)};
-
-    const auto require_same_nearest = [&](const Ray& r, const Interval& ray_t) {
-        const Vec3 inv_dir = reciprocal(r.direction());
-
-        // Only reports that narrowed are kept: traversal accepts a leaf's answer only when it is
-        // nearer than everything before it, so the last one kept is the nearest overall.
-        std::optional<Float> nearest_seen;
-        const std::optional<Float> nearest = pt::bvh_closest_hit(build.topology, r, ray_t, [&](pt::BvhLeaf leaf, const Interval& open) {
-            const std::optional<Float> t = nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), r, inv_dir, open);
-            if (t) nearest_seen = t;
-            return t;
-        });
-
-        const std::optional<Float> scanned = nearest_box(boxes, r, inv_dir, ray_t);
-
-        // Exact: both paths run the same slab test on the same boxes and the same ray. The tree only
-        // decides which boxes are asked, never what they answer. Ties need no care: equal distances
-        // are the same value whichever box reported them.
-        REQUIRE(nearest == scanned);
-        REQUIRE(nearest_seen == scanned);
-    };
-
-    SECTION("rays aimed through the boxes") {
-        for (int i = 0; i < ray_count; ++i)
-            require_same_nearest(ray_into_scene(sampler, bounds), visible);
-    }
-
-    SECTION("rays starting among the boxes") {
-        for (int i = 0; i < ray_count; ++i)
-            require_same_nearest(ray_inside_scene(sampler, bounds), visible);
-    }
-
-    SECTION("rays whose interval ends among the boxes") {
-        for (int i = 0; i < ray_count; ++i) {
-            require_same_nearest(ray_into_scene(sampler, bounds), Interval(0.001_f, sampler.next_scalar(1.0_f, 30.0_f)));
-        }
-    }
-}
-
-TEST_CASE("the interval handed to leaves only ever narrows", "[geometry][bvh]") {
-    const std::vector<Aabb> boxes = random_boxes(300, 1618);
-    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind, BvhBuildSettings{.max_leaf_size = 1});
-
-    std::vector<Aabb> ordered;
-    ordered.reserve(boxes.size());
-    for (const std::uint32_t index : build.primitive_order)
-        ordered.push_back(boxes[index]);
-
-    Sampler sampler{pt::sampler_seed(37, 0, 0)};
-    const Interval ray_t{0.0_f, 50.0_f};
-
-    for (int i = 0; i < 200; ++i) {
-        const Ray r = ray_into_scene(sampler, union_of(boxes));
-        const Vec3 inv_dir = reciprocal(r.direction());
-
-        std::vector<Interval> seen;
-        static_cast<void>(pt::bvh_closest_hit(build.topology, r, ray_t, [&](pt::BvhLeaf leaf, const Interval& open) {
-            seen.push_back(open);
-            return nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), r, inv_dir, open);
-        }));
-
-        if (seen.empty()) continue;
-
-        // The first leaf sees the caller's interval untouched, and the lower bound never moves.
-        REQUIRE(seen.front().max == ray_t.max);
-        for (std::size_t k = 0; k < seen.size(); ++k) {
-            REQUIRE(seen[k].min == ray_t.min);
-            if (k > 0) REQUIRE(seen[k].max <= seen[k - 1].max);
-        }
-    }
-}
-
-TEST_CASE("an empty topology asks no leaf", "[geometry][bvh]") {
-    int calls = 0;
-    const std::optional<Float> hit = pt::bvh_closest_hit(pt::BvhTopology{}, Ray(Point3(0, 0, 0), Vec3(1, 0, 0)), visible,
-                                                         [&](pt::BvhLeaf, const Interval&) -> std::optional<Float> {
-                                                             ++calls;
-                                                             return 0.0_f;
-                                                         });
-
-    REQUIRE_FALSE(hit.has_value());
-    REQUIRE(calls == 0);
-}
-
 TEST_CASE("a topology says what its root is without being walked", "[geometry][bvh]") {
     SECTION("an empty build: no leaf, and the empty box") {
         const pt::BvhTopology tree = pt::build_bvh_topology(std::span<const Aabb>{}, any_kind).topology;
@@ -1139,38 +1041,4 @@ TEST_CASE("a topology says what its root is without being walked", "[geometry][b
         REQUIRE_FALSE(tree.root_leaf().has_value());
         require_same_box(tree.bounding_box(), union_of(boxes));
     }
-}
-
-TEST_CASE("a query counts one visit per node it reads and two box tests per interior one", "[geometry][bvh][stats]") {
-    if constexpr (!pt::stats_enabled) {
-        SUCCEED("the counters are compiled out of this build");
-        return;
-    }
-
-    const std::vector<Aabb> boxes = random_boxes(300, 3141);
-    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, any_kind, BvhBuildSettings{.max_leaf_size = 1});
-    const Aabb bounds = union_of(boxes);
-    Sampler sampler{pt::sampler_seed(41, 0, 0)};
-
-    for (int i = 0; i < 200; ++i) {
-        const Ray r = ray_into_scene(sampler, bounds);
-        std::uint64_t leaves_entered = 0;
-
-        // A leaf that never reports keeps the interval open, so every leaf whose box the ray meets is entered.
-        pt::reset_traversal_stats();
-        static_cast<void>(pt::bvh_closest_hit(build.topology, r, visible, [&](pt::BvhLeaf, const Interval&) -> std::optional<Float> {
-            ++leaves_entered;
-            return std::nullopt;
-        }));
-        const pt::TraversalStats counts = pt::traversal_snapshot();
-
-        // Every node read is a step: the leaves the test was handed, and the interior nodes between them. The root's
-        // own box is tested once before the loop, each interior node tests its two children; a query that misses the
-        // root reads nothing and tests one box.
-        REQUIRE(counts.node_visits >= leaves_entered);
-        const std::uint64_t interior = counts.node_visits - leaves_entered;
-        REQUIRE(counts.node_tests == 1 + 2 * interior);
-    }
-
-    pt::reset_traversal_stats();
 }

@@ -5,6 +5,7 @@
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_store.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
@@ -71,12 +72,12 @@ public:
     // Root bounds, or an empty box when the world is empty.
     [[nodiscard]] Aabb bounding_box() const noexcept;
 
-    [[nodiscard]] const BvhTopology& topology() const noexcept { return topology_; }
+    [[nodiscard]] const WideTopology& topology() const noexcept { return topology_; }
     [[nodiscard]] std::size_t instance_count() const noexcept { return instances_.size(); }
     [[nodiscard]] std::span<const BottomLevelBvh> bottom_levels() const noexcept { return bottom_levels_; }
 
 private:
-    BvhTopology topology_;
+    WideTopology topology_;
     PrimitiveStore store_;                      // This tree's own primitives
     std::vector<Instance> instances_;           // Leaf order
     std::vector<BottomLevelBvh> bottom_levels_; // What instances_ name by index

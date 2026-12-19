@@ -2,6 +2,7 @@
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/primitive_store.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
 #include <span>
 #include <variant>
@@ -19,7 +20,7 @@ using LevelItem = std::variant<const Sphere*, const Quad*, const Mesh*, Instance
 
 // A level's tree with its primitives laid out in leaf order: what both tree types are made of.
 struct LevelBuild {
-    BvhTopology topology;
+    WideTopology topology; // The tree queries walk: the build's tree, collapsed to bvh_width
     PrimitiveStore store;
     std::vector<Instance> instances; // Leaf order; empty for a bottom level
 };

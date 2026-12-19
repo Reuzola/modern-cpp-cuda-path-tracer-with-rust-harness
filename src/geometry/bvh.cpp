@@ -9,7 +9,6 @@
 #include <array>
 #include <bit>
 #include <cassert>
-#include <chrono>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
@@ -458,14 +457,6 @@ private:
 };
 
 } // namespace
-
-void BvhStats::record(const BvhTopology& topology, std::chrono::nanoseconds time) noexcept {
-    build_time += time;
-    ++bvh_count;
-    node_count += topology.nodes.size();
-    leaf_count += topology.leaf_count;
-    max_depth = std::max(max_depth, topology.max_depth);
-}
 
 BvhBuildResult build_bvh_topology(std::span<const Aabb> primitive_bounds, std::span<const PrimitiveKind> primitive_kinds,
                                   std::span<const Float> primitive_costs, const BvhBuildSettings& settings) {

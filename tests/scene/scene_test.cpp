@@ -254,8 +254,11 @@ TEST_CASE("every tree is built with the settings the scene is handed", "[scene]"
     scene.build_bvh(one_leaf);
 
     REQUIRE(scene.bvh_stats().bvh_count == 2);
-    REQUIRE(scene.bvh_stats().node_count == 2);
-    REQUIRE(scene.world().topology().nodes.size() == 1);
+    // Each tree is one leaf: one leaf apiece, and no node stored, since a tree that is one leaf holds it at its root.
+    REQUIRE(scene.bvh_stats().leaf_count == 2);
+    REQUIRE(scene.bvh_stats().node_count == 0);
+    REQUIRE(scene.world().topology().nodes.empty());
+    REQUIRE(scene.world().topology().root_leaf().has_value());
 
     // Kept for whoever describes the result: the benchmark record reads them from the scene, not the command line.
     REQUIRE(scene.bvh_settings().traversal_cost == one_leaf.traversal_cost);

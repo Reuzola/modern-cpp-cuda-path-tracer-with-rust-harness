@@ -6,6 +6,7 @@
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/sphere.hpp"
 #include "pt/geometry/triangle.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/util/overloaded.hpp"
 #include <algorithm>
@@ -15,7 +16,6 @@
 #include <iterator>
 #include <limits>
 #include <span>
-#include <utility>
 #include <variant>
 #include <vector>
 
@@ -69,7 +69,6 @@ LevelBuild build_level(std::span<const LevelItem> items, std::span<const Aabb> b
 
     LevelBuild out;
     BvhBuildResult result = build_bvh_topology(bounds, kinds, settings);
-    out.topology = std::move(result.topology);
     out.store.reserve(spheres, quads, triangles);
     out.instances.reserve(instances);
 
@@ -101,7 +100,9 @@ LevelBuild build_level(std::span<const LevelItem> items, std::span<const Aabb> b
         // clang-format on
     }
 
-    rebase_leaf_offsets(out.topology, kind_slot);
+    // Rebased while still binary: the collapse copies leaves as they are, so it must see their final offsets.
+    rebase_leaf_offsets(result.topology, kind_slot);
+    out.topology = collapse_bvh<bvh_width>(result.topology);
     return out;
 }
 

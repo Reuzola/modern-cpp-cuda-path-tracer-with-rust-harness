@@ -1,5 +1,6 @@
 #include "benchmark.hpp"
 #include "pt/geometry/bvh.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/util/stats.hpp"
 #include <algorithm>

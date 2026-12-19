@@ -13,6 +13,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -26,6 +27,11 @@ namespace pt {
 // into their parents, 4 and 8 the float lanes of 128- and 256-bit vector registers.
 template <std::size_t Width>
 concept BvhWidth = Width == 2 || Width == 4 || Width == 8;
+
+// The width every scene tree is built at. Two for now: the binary tree in this format, which walks exactly as the
+// binary traversal did. The width that wins is chosen by measurement.
+inline constexpr std::size_t bvh_width = 2;
+static_assert(BvhWidth<bvh_width>);
 
 // One slot of a wide node: nothing, another node, or a leaf. Eight bytes, a leaf's
 // own: a count of zero marks a node, and a node index no array can reach marks nothing.
@@ -179,6 +185,9 @@ struct WideBvhTopology {
     }
 };
 
+// The tree every scene query walks: a wide tree at the engine's width.
+using WideTopology = WideBvhTopology<bvh_width>;
+
 /// Rebuilds a binary tree as a wide one, without changing a leaf. Each wide node starts from a binary interior
 /// node's two children and opens, one at a time, the interior child with the largest surface area - the one a ray
 /// entering the node is likeliest to visit - until it is full or holds only leaves. An opened child is replaced in
@@ -187,6 +196,12 @@ struct WideBvhTopology {
 template <std::size_t Width>
     requires BvhWidth<Width>
 [[nodiscard]] WideBvhTopology<Width> collapse_bvh(const BvhTopology& binary);
+
+// A leaf test: handed the run a leaf names and the interval still open, it reports the nearest hit it found
+// inside that interval, or nothing. What a hit records is the test's own business; traversal only narrows by t.
+template <typename F>
+concept BvhLeafTest = std::invocable<F&, const BvhLeaf&, const Interval&> &&
+                      std::same_as<std::invoke_result_t<F&, const BvhLeaf&, const Interval&>, std::optional<Float>>;
 
 // Tests every slot of node against the ray over ray_t. Bit k of the result is set when slot k's box is hit, and
 // t_enter[k] then holds the distance the ray enters it at; entries of slots missed are left untouched. This is the

@@ -177,9 +177,12 @@ TEST_CASE("a render does not depend on the thread count", "[render][threads]") {
         // samples means a thread's share went missing even in the serial render.
         constexpr std::uint64_t samples = std::uint64_t{image_size} * image_size * samples_per_pixel;
         REQUIRE(serial.counters.ray_queries >= samples);
-        REQUIRE(serial.counters.node_visits > 0);
         REQUIRE(serial.counters.node_tests > 0);
         REQUIRE(serial.counters.leaf_tests > 0);
+        // A tree that is one leaf holds it at its root and reads no node, so a scene whose trees are all single
+        // leaves - cornell_smoke's are - visits none. cornell_box reads nodes, so the comparison below still covers
+        // that counter on a scene where it counts something.
+        if (scene_file == "cornell_box.json") REQUIRE(serial.counters.node_visits > 0);
     } else {
         // Compiled out: nothing is counted, on one thread or many.
         require_same_counts(serial.counters, pt::TraversalStats{});

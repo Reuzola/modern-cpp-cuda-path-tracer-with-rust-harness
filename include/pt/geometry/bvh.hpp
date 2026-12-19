@@ -3,13 +3,9 @@
 #include "pt/geometry/bvh_node.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/interval.hpp"
-#include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
-#include "pt/math/vec3.hpp"
-#include "pt/util/stats.hpp"
 #include "pt/util/unreachable.hpp"
-#include <array>
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <concepts>
@@ -18,35 +14,16 @@
 #include <limits>
 #include <optional>
 #include <span>
-#include <type_traits>
 #include <vector>
 
 namespace pt {
 
-namespace detail {
-
-// A deferred far child, already box-tested by its parent. `t_enter` is geometric and never changes,
-// so a single comparison against the narrowed `closest` reproduces the full slab test's verdict.
-// No member initializers, unlike everywhere else: they would make the traversal stack zero itself on
-// every query, and every entry is written by a push before a pop reads it.
-struct TraversalEntry {
-    std::uint32_t index;
-    Float t_enter;
-};
-
-static_assert(std::is_trivially_default_constructible_v<TraversalEntry>);
-
-} // namespace detail
-
-// Deepest node any tree may have; the root is depth 0. It sizes the traversal stack, which holds at
-// most one deferred child per level, and the builder never exceeds it, so no input can overflow it.
+// Deepest node any tree may have; the root is depth 0. The builder never exceeds it, and a collapse only makes a
+// tree shallower, so it sizes the traversal stack - (width - 1) deferred children per level - for any input.
 inline constexpr int bvh_max_depth = 64;
 
 // Most bins one split is chosen from. They live in a fixed array, so evaluating a split allocates nothing.
 inline constexpr int bvh_max_bin_count = 32;
-
-// Children per interior node of every tree a query walks: the branching factor the benchmark record reports.
-inline constexpr std::size_t bvh_width = 2;
 
 // Most primitives one leaf can name: the width of BvhLeaf::count.
 inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhLeaf::count)>::max();
@@ -90,8 +67,8 @@ struct BvhBuildSettings {
     int depth_limit{bvh_max_depth};
 };
 
-// The tree without its primitives: what a build produces and traversal walks. Its owner keeps the
-// primitives in the build's order, which is what lets a leaf's (offset, count) name a contiguous run.
+// The tree without its primitives: what a build produces, and what a collapse turns into the tree traversal walks.
+// Its owner keeps the primitives in the build's order, which is what lets a leaf's (offset, count) name a run.
 struct BvhTopology {
     std::vector<BvhNode> nodes; // Depth first; nodes[0] is the root when non-empty
     std::size_t leaf_count{};
@@ -112,114 +89,37 @@ struct BvhTopology {
     }
 };
 
+// What the statistics read off a tree, in whichever format it was built: nodes stored, leaves, depth.
+template <typename T>
+concept RecordableBvh = requires(const T& tree) {
+    { tree.nodes.size() } -> std::convertible_to<std::size_t>;
+    { tree.leaf_count } -> std::convertible_to<std::size_t>;
+    { tree.max_depth } -> std::convertible_to<int>;
+};
+
 // Scene-wide BVH statistics accumulated across all meshes, groups, and root trees.
 struct BvhStats {
     std::size_t bvh_count{};               // Trees folded in so far
-    std::size_t node_count{};              // Interior and leaf nodes, summed over all trees
-    std::size_t leaf_count{};              // Leaf nodes, summed over all trees
+    std::size_t node_count{};              // Nodes stored, summed over all trees: a format that keeps leaves in their parents stores none for them
+    std::size_t leaf_count{};              // Leaves, summed over all trees
     int max_depth{};                       // Deepest node of any tree (each tree's root is depth 0)
     std::chrono::nanoseconds build_time{}; // Summed over all trees; integer ns, so lossless
 
     // Folds one finished tree in. Counts add across trees; depth is the deepest of any.
-    void record(const BvhTopology& topology, std::chrono::nanoseconds time) noexcept;
+    template <RecordableBvh Tree>
+    void record(const Tree& tree, std::chrono::nanoseconds time) noexcept {
+        build_time += time;
+        ++bvh_count;
+        node_count += tree.nodes.size();
+        leaf_count += tree.leaf_count;
+        max_depth = std::max(max_depth, tree.max_depth);
+    }
 };
 
 struct BvhBuildResult {
     BvhTopology topology;
     std::vector<std::uint32_t> primitive_order; // Leaf slot k holds input primitive primitive_order[k]
 };
-
-// A leaf test: handed the run a leaf names and the interval still open, it reports the nearest hit it found
-// inside that interval, or nothing. What a hit records is the test's own business; traversal only narrows by t.
-template <typename F>
-concept BvhLeafTest = std::invocable<F&, const BvhLeaf&, const Interval&> &&
-                      std::same_as<std::invoke_result_t<F&, const BvhLeaf&, const Interval&>, std::optional<Float>>;
-
-// Iterative, distance-ordered traversal. The near child is descended into directly and the far one
-// is deferred with its entry distance, so a hit found in the near subtree can reject it later with a
-// single comparison instead of a repeated slab test. Shared by every tree; only the leaf differs.
-// Returns the nearest distance a leaf reported, or nothing: a caller one level up narrows by it.
-template <BvhLeafTest LeafTest>
-[[nodiscard]] std::optional<Float> bvh_closest_hit(const BvhTopology& topology, const Ray& r, const Interval& ray_t, LeafTest leaf_test) {
-    // The node test widens its bounds for distances ahead of the origin only: a query that reached
-    // behind it could lose a box there.
-    assert(ray_t.min >= 0);
-    const std::span<const BvhNode> nodes = topology.nodes;
-    if (nodes.empty()) return std::nullopt;
-
-    // Divided once per query, not once per node. It must live here rather than in Ray: a bottom-level tree is
-    // walked with the ray moved into its instance's space, which has a direction of its own.
-    const Vec3 inv_dir(1.0_f / r.direction().x(), 1.0_f / r.direction().y(), 1.0_f / r.direction().z());
-    Float closest{ray_t.max}; // Narrowing upper bound; the parameter the recursion used to carry
-    bool is_hit{false};
-
-    // Tested outside the loop to establish the invariant the body relies on: `current` always names a
-    // node whose box has already been tested and passed.
-    count_node_test();
-    if (!nodes[0].bbox.intersect(r.origin(), inv_dir, Interval(ray_t.min, closest))) return std::nullopt;
-
-    // Fixed size and local: hit() is const and will be shared across threads, so no traversal state
-    // may live in the object. Capacity is guaranteed by the builder's depth cap, bvh_max_depth.
-    // Left uninitialized on purpose - no braces - so a query does not pay for clearing it.
-    std::array<detail::TraversalEntry, bvh_max_depth> stack; // NOLINT(cppcoreguidelines-pro-type-member-init)
-    std::size_t stack_size{};
-    std::uint32_t current{};
-
-    while (true) {
-        count_node_visit(); // One step per node read, a leaf as much as an interior node: the node array is touched either way
-        const BvhNode& node = nodes[current];
-        if (node.is_leaf()) {
-            // The whole leaf is the test's to consume; then fall through to the pop step.
-            if (const std::optional<Float> t = leaf_test(node.leaf(), Interval(ray_t.min, closest))) {
-                is_hit = true;
-                closest = *t;
-            }
-        } else { // interior branch
-            // Left child is implicit at index + 1 (depth-first layout); the right index is what the node stores.
-            const std::uint32_t left = current + 1;
-            const std::uint32_t right = node.offset;
-
-            count_node_test();
-            const std::optional<Float> t_left = nodes[left].bbox.intersect(r.origin(), inv_dir, Interval(ray_t.min, closest));
-            count_node_test();
-            const std::optional<Float> t_right = nodes[right].bbox.intersect(r.origin(), inv_dir, Interval(ray_t.min, closest));
-
-            if (t_left && t_right) {
-                // Ties go left, matching the build's ordering and keeping the traversal deterministic.
-                const bool left_is_near = *t_left <= *t_right;
-                const std::uint32_t near_child = left_is_near ? left : right;
-                const std::uint32_t far_child = left_is_near ? right : left;
-                const Float far_t = left_is_near ? *t_right : *t_left;
-
-                current = near_child;
-                stack[stack_size++] = {.index = far_child, .t_enter = far_t};
-                continue;
-            }
-            if (t_left) {
-                current = left;
-                continue;
-            }
-            if (t_right) {
-                current = right;
-                continue;
-            }
-        }
-
-        // Pops until an entry survives the narrowed bound. More than one can have gone stale, since every
-        // hit since they were pushed lowered `closest`.
-        bool found{false};
-        while (stack_size > 0) {
-            const detail::TraversalEntry entry = stack[--stack_size];
-            if (entry.t_enter <= closest) {
-                current = entry.index;
-                found = true;
-                break;
-            }
-        }
-
-        if (!found) return is_hit ? std::optional<Float>(closest) : std::nullopt;
-    }
-}
 
 /// Builds a binned SAH tree over primitives known by their bounds, kind and price: entry i of every span is
 /// primitive i, and primitive_costs[i] is what testing it costs. No leaf mixes kinds, and each records the one
