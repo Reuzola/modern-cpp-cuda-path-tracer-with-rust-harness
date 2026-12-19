@@ -5,9 +5,13 @@
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
+#include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
+#include "pt/math/vec3.hpp"
+#include "pt/util/stats.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -92,6 +96,14 @@ template <std::size_t Width>
     return children;
 }
 
+// A child waiting its turn, with the distance at which the ray enters its box.
+struct WideTraversalEntry {
+    BvhChild child;
+    Float t_enter;
+};
+
+static_assert(std::is_trivially_default_constructible_v<WideTraversalEntry>);
+
 } // namespace detail
 
 // One node of a wide BVH: up to Width children, each a box and a reference. Bounds are stored per axis and per
@@ -175,5 +187,112 @@ struct WideBvhTopology {
 template <std::size_t Width>
     requires BvhWidth<Width>
 [[nodiscard]] WideBvhTopology<Width> collapse_bvh(const BvhTopology& binary);
+
+// Tests every slot of node against the ray over ray_t. Bit k of the result is set when slot k's box is hit, and
+// t_enter[k] then holds the distance the ray enters it at; entries of slots missed are left untouched. This is the
+// scalar reference: each slot runs Aabb::intersect itself, so it answers exactly what its box would, NaN cases
+// included. Any other implementation - a vectorized one above all - must agree with it lane by lane. Empty slots are
+// tested like the rest and rejected by their empty box.
+template <std::size_t Width>
+[[nodiscard]] std::uint32_t intersect_children(const WideBvhNode<Width>& node, const Point3& origin, const Vec3& inv_dir,
+                                               const Interval& ray_t, std::array<Float, Width>& t_enter) noexcept {
+    std::uint32_t hits = 0;
+    for (std::size_t slot = 0; slot < Width; ++slot) {
+        const std::optional<Float> t = node.child_bounds(slot).intersect(origin, inv_dir, ray_t);
+        if (t) {
+            t_enter[slot] = *t;
+            hits |= std::uint32_t{1} << slot;
+        }
+    }
+    return hits;
+}
+
+// Iterative, distance-ordered traversal of a wide tree. Every slot of a node is tested in one step; the nearest child
+// hit is entered directly and the rest are deferred with their entry distances, nearest on top, so a hit found first
+// can reject them later with a single comparison. Leaves are entered like nodes but read no node: they live in their
+// parent's slots. At width 2 it asks the same boxes and the same leaves in the same order as the binary traversal.
+template <std::size_t Width, BvhLeafTest LeafTest>
+[[nodiscard]] std::optional<Float> bvh_closest_hit(const WideBvhTopology<Width>& topology, const Ray& r, const Interval& ray_t, LeafTest leaf_test) {
+    // The node test widens its bounds for distances ahead of the origin only: a query that reached
+    // behind it could lose a box there.
+    assert(ray_t.min >= 0);
+    if (topology.empty()) return std::nullopt;
+
+    // Divided once per query, not once per node. It must live here rather than in Ray: a bottom-level tree is
+    // walked with the ray moved into its instance's space, which has a direction of its own.
+    const Vec3 inv_dir(1.0_f / r.direction().x(), 1.0_f / r.direction().y(), 1.0_f / r.direction().z());
+    Float closest{ray_t.max}; // Narrowing upper bound
+    bool is_hit{false};
+
+    // Tested outside the loop to establish the invariant the body relies on: `current` always names a
+    // child whose box has already been tested and passed.
+    count_node_test();
+    if (!topology.bounds.intersect(r.origin(), inv_dir, Interval(ray_t.min, closest))) return std::nullopt;
+
+    // (Width - 1) deferred children per level at most, and no tree is deeper than bvh_max_depth.
+    // Left uninitialized on purpose - its entries are trivial - so a query does not pay for clearing it.
+    std::array<detail::WideTraversalEntry, (Width - 1) * bvh_max_depth> stack; // NOLINT(cppcoreguidelines-pro-type-member-init)
+    std::size_t stack_size{};
+    BvhChild current = topology.root;
+
+    while (true) {
+        if (current.is_leaf()) {
+            // The whole leaf is the test's to consume; then fall through to the pop step.
+            if (const std::optional<Float> t = leaf_test(current.leaf(), Interval(ray_t.min, closest))) {
+                is_hit = true;
+                closest = *t;
+            }
+        } else { // interior branch
+            count_node_visit();
+            const WideBvhNode<Width>& node = topology.nodes[current.node()];
+            count_node_tests(Width); // Every slot is tested, empty ones included: that is the work this step does
+
+            std::array<Float, Width> t_enter; // NOLINT(cppcoreguidelines-pro-type-member-init): only slots hit are read
+            const std::uint32_t hits = intersect_children(node, r.origin(), inv_dir, Interval(ray_t.min, closest), t_enter);
+            if (hits != 0) {
+                std::array<std::uint32_t, Width> order; // NOLINT(cppcoreguidelines-pro-type-member-init): only the first count are read
+                std::size_t count = 0;
+                for (std::uint32_t bits = hits; bits != 0; bits &= bits - 1) {
+                    order[count++] = static_cast<std::uint32_t>(std::countr_zero(bits));
+                }
+
+                // Insertion sort over at most Width entries, starting from slot order: stable, so equal distances keep
+                // slot order and ties go to the earlier slot, as they go left in a binary tree. std::stable_sort may
+                // allocate; this cannot.
+                for (std::size_t i = 1; i < count; ++i) {
+                    const std::uint32_t key = order[i];
+                    std::size_t j = i;
+                    while (j > 0 && t_enter[order[j - 1]] > t_enter[key]) {
+                        order[j] = order[j - 1];
+                        --j;
+                    }
+                    order[j] = key;
+                }
+
+                // Farthest first, so the nearest of the deferred children is on top.
+                for (std::size_t k = count; k-- > 1;) {
+                    assert(stack_size < stack.size());
+                    stack[stack_size++] = {.child = node.children[order[k]], .t_enter = t_enter[order[k]]};
+                }
+                current = node.children[order[0]];
+                continue;
+            }
+        }
+
+        // Pops until an entry survives the narrowed bound. More than one can have gone stale, since every
+        // hit since they were pushed lowered `closest`.
+        bool found{false};
+        while (stack_size > 0) {
+            const detail::WideTraversalEntry entry = stack[--stack_size];
+            if (entry.t_enter <= closest) {
+                current = entry.child;
+                found = true;
+                break;
+            }
+        }
+
+        if (!found) return is_hit ? std::optional<Float>(closest) : std::nullopt;
+    }
+}
 
 } // namespace pt

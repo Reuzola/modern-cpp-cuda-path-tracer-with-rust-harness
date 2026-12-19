@@ -70,6 +70,11 @@ inline void count_node_test() noexcept {
     if constexpr (stats_enabled) ++detail::local_traversal_stats().node_tests;
 }
 
+// n box tests in one step: a wide node tests every slot at once.
+inline void count_node_tests(std::uint64_t n) noexcept {
+    if constexpr (stats_enabled) detail::local_traversal_stats().node_tests += n;
+}
+
 inline void count_leaf_test() noexcept {
     if constexpr (stats_enabled) ++detail::local_traversal_stats().leaf_tests;
 }

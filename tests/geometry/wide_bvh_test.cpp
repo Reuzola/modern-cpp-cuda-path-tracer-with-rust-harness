@@ -4,20 +4,27 @@
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
+#include "pt/math/constants.hpp"
+#include "pt/math/interval.hpp"
+#include "pt/math/ray.hpp"
 #include "pt/math/sampler.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
+#include "pt/util/stats.hpp"
+#include "support/box_rays.hpp"
 #include <algorithm>
 #include <array>
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -27,47 +34,24 @@ using pt::BvhBuildSettings;
 using pt::BvhChild;
 using pt::BvhLeaf;
 using pt::Float;
+using pt::Interval;
 using pt::Point3;
 using pt::PrimitiveKind;
+using pt::Ray;
 using pt::Sampler;
+using pt::Vec3;
 using pt::operator""_f;
+using pt_test::random_boxes;
+using pt_test::random_kinds;
+using pt_test::same_box;
 
 // The widths a tree is built for, as types: Catch2 parametrizes a test case over types, not values.
 using Width2 = std::integral_constant<std::size_t, 2>;
 using Width4 = std::integral_constant<std::size_t, 4>;
 using Width8 = std::integral_constant<std::size_t, 8>;
 
-// Random boxes, some flat on an axis so Aabb's padding is part of what the collapse carries over.
-[[nodiscard]] std::vector<Aabb> random_boxes(int count, std::uint64_t seed) {
-    Sampler sampler{pt::sampler_seed(seed, 0, 0)};
-
-    std::vector<Aabb> boxes;
-    boxes.reserve(static_cast<std::size_t>(count));
-    for (int i = 0; i < count; ++i) {
-        // Drawn through Vec3::random, which sequences its draws: the order arguments are evaluated in is unspecified.
-        const Point3 corner = pt::Vec3::random(-10.0_f, 10.0_f, sampler);
-        boxes.emplace_back(corner, corner + pt::Vec3::random(0.0_f, 2.0_f, sampler));
-    }
-    return boxes;
-}
-
-// Kinds drawn independently of the boxes, so the build meets ranges of mixed kinds at every depth.
-[[nodiscard]] std::vector<PrimitiveKind> random_kinds(std::size_t count, std::uint64_t seed) {
-    constexpr std::array all{PrimitiveKind::sphere, PrimitiveKind::quad, PrimitiveKind::triangle, PrimitiveKind::instance};
-    Sampler sampler{pt::sampler_seed(seed, 1, 0)};
-
-    std::vector<PrimitiveKind> kinds;
-    kinds.reserve(count);
-    for (std::size_t i = 0; i < count; ++i)
-        kinds.push_back(all[sampler.next_below(static_cast<std::uint32_t>(all.size()))]);
-    return kinds;
-}
-
-// Exact: a slot's box is copied and unioned, never computed, so not even the last bit may differ.
-[[nodiscard]] bool same_box(const Aabb& a, const Aabb& b) {
-    return a.x.min == b.x.min && a.x.max == b.x.max && a.y.min == b.y.min && a.y.max == b.y.max && a.z.min == b.z.min &&
-           a.z.max == b.z.max;
-}
+const Interval visible{0.0_f, pt::infinity};
+constexpr int ray_count = 300;
 
 // Every leaf of the binary tree, in its depth-first order: the order the node array already holds them in.
 [[nodiscard]] std::vector<BvhLeaf> binary_leaves(const pt::BvhTopology& binary) {
@@ -171,6 +155,15 @@ Aabb check_node(const pt::WideBvhTopology<Width>& tree, std::span<const Aabb> or
 
 [[nodiscard]] BvhLeaf slot_leaf(std::uint32_t slot) { return BvhLeaf{.offset = slot, .count = 1, .kind = PrimitiveKind::sphere}; }
 
+// Primitive boxes in the build's order, as a tree's owner lays out its primitives: a leaf's run indexes this.
+[[nodiscard]] std::vector<Aabb> in_build_order(std::span<const Aabb> boxes, const pt::BvhBuildResult& build) {
+    std::vector<Aabb> ordered;
+    ordered.reserve(boxes.size());
+    for (const std::uint32_t index : build.primitive_order)
+        ordered.push_back(boxes[index]);
+    return ordered;
+}
+
 } // namespace
 
 TEST_CASE("a child reference is exactly one of empty, a node or a leaf", "[geometry][wide_bvh]") {
@@ -257,12 +250,7 @@ TEMPLATE_TEST_CASE("a collapsed tree keeps every leaf, in order, under exact box
         mixed ? pt::build_bvh_topology(boxes, random_kinds(boxes.size(), 1730), settings) : pt::build_bvh_topology(boxes, PrimitiveKind::sphere, settings);
     REQUIRE_FALSE(build.topology.root_leaf().has_value());
 
-    // Laid out in the build's order, as a tree's owner lays out its primitives: a leaf's run indexes this.
-    std::vector<Aabb> ordered;
-    ordered.reserve(boxes.size());
-    for (const std::uint32_t index : build.primitive_order)
-        ordered.push_back(boxes[index]);
-
+    const std::vector<Aabb> ordered = in_build_order(boxes, build);
     const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(build.topology);
     REQUIRE(tree.root.is_node());
     REQUIRE(tree.root.node() == 0);
@@ -340,5 +328,280 @@ TEST_CASE("a wide node opens its largest child first, in place", "[geometry][wid
         for (std::uint32_t slot = 0; slot < 5; ++slot)
             REQUIRE(tree.nodes[0].children[slot] == BvhChild::from_leaf(slot_leaf(slot)));
         REQUIRE(tree.max_depth == 0);
+    }
+}
+
+TEMPLATE_TEST_CASE("the child kernel answers every slot exactly as its box would", "[geometry][wide_bvh]", Width2, Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+    const std::vector<Aabb> boxes = random_boxes(64, 577);
+    const Aabb bounds = pt_test::union_of(boxes);
+    Sampler sampler{pt::sampler_seed(43, 0, 0)};
+
+    // This is the contract any other implementation of the kernel - a vectorized one above all - has to keep: a slot's
+    // bit is set exactly when Aabb::intersect accepts its box, and then its entry distance is that test's, to the bit.
+    // Empty slots are tested like the others and never accepted.
+    const auto require_agrees = [](const pt::WideBvhNode<width>& node, const Ray& r, const Interval& ray_t) {
+        const Vec3 inv_dir = pt_test::reciprocal(r.direction());
+        std::array<Float, width> t_enter{};
+        const std::uint32_t hits = pt::intersect_children(node, r.origin(), inv_dir, ray_t, t_enter);
+
+        REQUIRE(hits < (std::uint32_t{1} << width));
+        for (std::size_t slot = 0; slot < width; ++slot) {
+            const std::optional<Float> expected = node.child_bounds(slot).intersect(r.origin(), inv_dir, ray_t);
+            CAPTURE(slot);
+            REQUIRE(((hits >> slot) & 1U) == (expected ? 1U : 0U));
+            if (expected) REQUIRE(t_enter[slot] == *expected);
+        }
+    };
+
+    for (int i = 0; i < ray_count; ++i) {
+        // Every fill from one slot to all of them, so empty slots sit beside valid ones in every position the
+        // packing allows.
+        pt::WideBvhNode<width> node;
+        const std::size_t filled = 1 + static_cast<std::size_t>(i) % width;
+        for (std::size_t slot = 0; slot < filled; ++slot)
+            node.set_child(slot, boxes[(static_cast<std::size_t>(i) * width + slot) % boxes.size()],
+                           BvhChild::from_leaf(slot_leaf(static_cast<std::uint32_t>(slot))));
+
+        require_agrees(node, pt_test::ray_into_scene(sampler, bounds), visible);
+        require_agrees(node, pt_test::ray_inside_scene(sampler, bounds), visible);
+        const Ray short_ray = pt_test::ray_into_scene(sampler, bounds);
+        require_agrees(node, short_ray, Interval(0.001_f, sampler.next_scalar(1.0_f, 30.0_f)));
+    }
+
+    SECTION("a zero direction component with the origin on a face: the box is kept, never lost to a NaN") {
+        // 0 * inf on that axis, for each face and each sign of zero. Aabb::intersect keeps the box conservatively,
+        // whichever of its two distances the NaN lands in; a kernel that ordered its min and max the other way would
+        // reject it in exactly one of these four.
+        const Aabb unit(Point3(0, 0, 0), Point3(1, 1, 1));
+        pt::WideBvhNode<width> node;
+        node.set_child(0, unit, BvhChild::from_leaf(slot_leaf(0)));
+
+        for (const Float face : {0.0_f, 1.0_f}) {
+            for (const Float zero : {0.0_f, -0.0_f}) {
+                CAPTURE(face, std::signbit(zero));
+                const Ray grazing(Point3(face, 0.5_f, -1.0_f), Vec3(zero, 0.0_f, 1.0_f));
+                std::array<Float, width> t_enter{};
+                const std::uint32_t hits = pt::intersect_children(node, grazing.origin(), pt_test::reciprocal(grazing.direction()), visible, t_enter);
+                REQUIRE(hits == 1U);
+                require_agrees(node, grazing, visible);
+            }
+        }
+    }
+}
+
+TEMPLATE_TEST_CASE("wide traversal finds what a brute-force scan finds", "[geometry][wide_bvh]", Width2, Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+    const BvhBuildSettings settings = GENERATE(BvhBuildSettings{}, BvhBuildSettings{.max_leaf_size = 1}, BvhBuildSettings{.depth_limit = 1});
+    CAPTURE(settings.max_leaf_size, settings.depth_limit);
+
+    const std::vector<Aabb> boxes = random_boxes(300, 2718);
+    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, PrimitiveKind::sphere, settings);
+    const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(build.topology);
+    const std::vector<Aabb> ordered = in_build_order(boxes, build);
+
+    const Aabb bounds = pt_test::union_of(boxes);
+    Sampler sampler{pt::sampler_seed(31, 0, 0)};
+
+    const auto require_same_nearest = [&](const Ray& r, const Interval& ray_t) {
+        const Vec3 inv_dir = pt_test::reciprocal(r.direction());
+
+        // Only reports that narrowed are kept: traversal accepts a leaf's answer only when it is nearer than
+        // everything before it, so the last one kept is the nearest overall.
+        std::optional<Float> nearest_seen;
+        const std::optional<Float> nearest = pt::bvh_closest_hit(tree, r, ray_t, [&](BvhLeaf leaf, const Interval& open) {
+            const std::optional<Float> t = pt_test::nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), r, inv_dir, open);
+            if (t) nearest_seen = t;
+            return t;
+        });
+
+        const std::optional<Float> scanned = pt_test::nearest_box(boxes, r, inv_dir, ray_t);
+
+        // Exact: both paths run the same slab test on the same boxes and the same ray. The tree only decides which
+        // boxes are asked, never what they answer; equal distances are the same value whichever box reported them.
+        REQUIRE(nearest == scanned);
+        REQUIRE(nearest_seen == scanned);
+    };
+
+    SECTION("rays aimed through the boxes") {
+        for (int i = 0; i < ray_count; ++i)
+            require_same_nearest(pt_test::ray_into_scene(sampler, bounds), visible);
+    }
+
+    SECTION("rays starting among the boxes") {
+        for (int i = 0; i < ray_count; ++i)
+            require_same_nearest(pt_test::ray_inside_scene(sampler, bounds), visible);
+    }
+
+    SECTION("rays aimed away from the boxes") {
+        for (int i = 0; i < ray_count; ++i)
+            require_same_nearest(pt_test::ray_away_from_scene(sampler, bounds), visible);
+    }
+
+    SECTION("rays whose interval ends among the boxes") {
+        for (int i = 0; i < ray_count; ++i) {
+            const Ray r = pt_test::ray_into_scene(sampler, bounds);
+            require_same_nearest(r, Interval(0.001_f, sampler.next_scalar(1.0_f, 30.0_f)));
+        }
+    }
+}
+
+TEMPLATE_TEST_CASE("the interval a wide traversal hands its leaves only ever narrows", "[geometry][wide_bvh]", Width2, Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+    const std::vector<Aabb> boxes = random_boxes(300, 1618);
+    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, PrimitiveKind::sphere, BvhBuildSettings{.max_leaf_size = 1});
+    const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(build.topology);
+    const std::vector<Aabb> ordered = in_build_order(boxes, build);
+
+    Sampler sampler{pt::sampler_seed(37, 0, 0)};
+    const Interval ray_t{0.0_f, 50.0_f};
+
+    for (int i = 0; i < 200; ++i) {
+        const Ray r = pt_test::ray_into_scene(sampler, pt_test::union_of(boxes));
+        const Vec3 inv_dir = pt_test::reciprocal(r.direction());
+
+        std::vector<Interval> seen;
+        static_cast<void>(pt::bvh_closest_hit(tree, r, ray_t, [&](BvhLeaf leaf, const Interval& open) {
+            seen.push_back(open);
+            return pt_test::nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), r, inv_dir, open);
+        }));
+
+        if (seen.empty()) continue;
+
+        // The first leaf sees the caller's interval untouched, and the lower bound never moves.
+        REQUIRE(seen.front().max == ray_t.max);
+        for (std::size_t k = 0; k < seen.size(); ++k) {
+            REQUIRE(seen[k].min == ray_t.min);
+            if (k > 0) REQUIRE(seen[k].max <= seen[k - 1].max);
+        }
+    }
+}
+
+TEMPLATE_TEST_CASE("a wide tree with no node still answers", "[geometry][wide_bvh]", Width2, Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+    const Ray along_x(Point3(-5, 0.5_f, 0.5_f), Vec3(1, 0, 0));
+
+    SECTION("an empty tree asks no leaf") {
+        int calls = 0;
+        const std::optional<Float> hit = pt::bvh_closest_hit(pt::WideBvhTopology<width>{}, along_x, visible, [&](BvhLeaf, const Interval&) -> std::optional<Float> {
+            ++calls;
+            return 0.0_f;
+        });
+
+        REQUIRE_FALSE(hit.has_value());
+        REQUIRE(calls == 0);
+    }
+
+    SECTION("a tree that is one leaf asks it once, with the caller's interval, when its box is hit") {
+        const std::array<Aabb, 1> one{Aabb(Point3(0, 0, 0), Point3(1, 1, 1))};
+        const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(pt::build_bvh_topology(one, PrimitiveKind::quad).topology);
+        REQUIRE(tree.nodes.empty());
+
+        std::vector<std::pair<BvhLeaf, Interval>> calls;
+        const auto record = [&](BvhLeaf leaf, const Interval& open) -> std::optional<Float> {
+            calls.emplace_back(leaf, open);
+            return 7.0_f;
+        };
+
+        REQUIRE(pt::bvh_closest_hit(tree, along_x, Interval(0.0_f, 40.0_f), record) == 7.0_f);
+        REQUIRE(calls.size() == 1);
+        REQUIRE(calls[0].first == BvhLeaf{.offset = 0, .count = 1, .kind = PrimitiveKind::quad});
+        REQUIRE(calls[0].second.min == 0.0_f);
+        REQUIRE(calls[0].second.max == 40.0_f);
+
+        // Pointing away, the root box turns the ray back before the leaf is asked.
+        calls.clear();
+        REQUIRE_FALSE(pt::bvh_closest_hit(tree, Ray(Point3(-5, 0.5_f, 0.5_f), Vec3(-1, 0, 0)), visible, record).has_value());
+        REQUIRE(calls.empty());
+    }
+}
+
+TEMPLATE_TEST_CASE("a wide query counts one visit per node and every slot of it as a box test", "[geometry][wide_bvh][stats]", Width2, Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+    if constexpr (!pt::stats_enabled) {
+        SUCCEED("the counters are compiled out of this build");
+        return;
+    }
+
+    const std::vector<Aabb> boxes = random_boxes(300, 3141);
+    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, PrimitiveKind::sphere, BvhBuildSettings{.max_leaf_size = 1});
+    const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(build.topology);
+    const Aabb bounds = pt_test::union_of(boxes);
+    Sampler sampler{pt::sampler_seed(41, 0, 0)};
+
+    for (int i = 0; i < 200; ++i) {
+        const Ray r = i % 2 == 0 ? pt_test::ray_into_scene(sampler, bounds) : pt_test::ray_away_from_scene(sampler, bounds);
+        std::uint64_t leaves_entered = 0;
+
+        // A leaf that never reports keeps the interval open, so every leaf whose box the ray meets is entered.
+        pt::reset_traversal_stats();
+        static_cast<void>(pt::bvh_closest_hit(tree, r, visible, [&](BvhLeaf, const Interval&) -> std::optional<Float> {
+            ++leaves_entered;
+            return std::nullopt;
+        }));
+        const pt::TraversalStats counts = pt::traversal_snapshot();
+
+        // A step reads one node and tests every one of its slots, empty ones included: that is the work done. A leaf
+        // lives in its parent's slot, so entering one reads no node. The root's box is tested once before any step;
+        // a ray that misses it reads nothing.
+        REQUIRE(counts.node_tests == 1 + width * counts.node_visits);
+        REQUIRE(counts.node_visits <= tree.nodes.size());
+        if (counts.node_visits == 0) REQUIRE(leaves_entered == 0);
+    }
+
+    pt::reset_traversal_stats();
+}
+
+TEMPLATE_TEST_CASE("a node's children are entered nearest first, ties in slot order, and a tie is never culled", "[geometry][wide_bvh]", Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+
+    // Four boxes along x, the first two over the same x range: a ray along x enters them at the same distance. At
+    // widths 4 and 8 the collapse opens all four into the root, so one node decides the whole order.
+    const std::array<Aabb, 4> boxes{Aabb(Point3(0, 0, 0), Point3(1, 1, 1)), Aabb(Point3(0, 0, 0.5_f), Point3(1, 1, 1.5_f)),
+                                    Aabb(Point3(3, 0, 0), Point3(4, 1, 1)), Aabb(Point3(6, 0, 0), Point3(7, 1, 1))};
+    const pt::BvhBuildResult build = pt::build_bvh_topology(boxes, PrimitiveKind::sphere, BvhBuildSettings{.max_leaf_size = 1});
+    const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(build.topology);
+    REQUIRE(tree.nodes.size() == 1);
+    REQUIRE(tree.nodes[0].child_count() == 4);
+    const std::vector<Aabb> ordered = in_build_order(boxes, build);
+
+    const Ray along_x(Point3(-5, 0.5_f, 0.75_f), Vec3(1, 0, 0));
+    const Vec3 inv_dir = pt_test::reciprocal(along_x.direction());
+
+    // The order the contract asks for, worked out from the node itself: by entry distance, equal distances in slot
+    // order. The build decides which box lands in which slot; the traversal decides only the order they are asked in.
+    std::vector<std::uint32_t> expected;
+    for (std::uint32_t slot = 0; slot < 4; ++slot)
+        expected.push_back(slot);
+    const auto entry = [&](std::uint32_t slot) { return *tree.nodes[0].child_bounds(slot).intersect(along_x.origin(), inv_dir, visible); };
+    std::ranges::stable_sort(expected, {}, entry);
+    REQUIRE(entry(expected[0]) == entry(expected[1])); // The tie is real
+
+    const auto slot_of = [&](BvhLeaf leaf) {
+        for (std::uint32_t slot = 0; slot < 4; ++slot)
+            if (tree.nodes[0].children[slot].leaf() == leaf) return slot;
+        FAIL("a leaf the node does not hold");
+        return std::uint32_t{};
+    };
+
+    SECTION("with nothing reported, every child is asked, nearest first") {
+        std::vector<std::uint32_t> asked;
+        static_cast<void>(pt::bvh_closest_hit(tree, along_x, visible, [&](BvhLeaf leaf, const Interval&) -> std::optional<Float> {
+            asked.push_back(slot_of(leaf));
+            return std::nullopt;
+        }));
+        REQUIRE(asked == expected);
+    }
+
+    SECTION("with each box reporting its entry, the tie is still asked and the farther two are culled") {
+        // The first box narrows the interval to its own entry distance. Its twin enters at exactly that distance and
+        // may hold a coincident surface, so it is asked; the two behind are rejected without being asked.
+        std::vector<std::uint32_t> asked;
+        const std::optional<Float> nearest = pt::bvh_closest_hit(tree, along_x, visible, [&](BvhLeaf leaf, const Interval& open) {
+            asked.push_back(slot_of(leaf));
+            return pt_test::nearest_box(std::span(ordered).subspan(leaf.offset, leaf.count), along_x, inv_dir, open);
+        });
+        REQUIRE(nearest == 5.0_f);
+        REQUIRE(asked == std::vector<std::uint32_t>{expected[0], expected[1]});
     }
 }

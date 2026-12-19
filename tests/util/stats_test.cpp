@@ -173,3 +173,16 @@ TEST_CASE("a reset clears every thread's slot and leaves it in use", "[util][sta
 
     pt::reset_traversal_stats();
 }
+
+TEST_CASE("a batch of box tests counts as that many, on that counter alone", "[util][stats]") {
+    pt::reset_traversal_stats();
+
+    // A wide node tests every slot in one step. The batch must land on node_tests, add to single tests, and touch no
+    // other counter.
+    pt::count_node_tests(8);
+    pt::count_node_test();
+
+    require_counts(pt::traversal_snapshot(), {.node_tests = 9});
+
+    pt::reset_traversal_stats();
+}
