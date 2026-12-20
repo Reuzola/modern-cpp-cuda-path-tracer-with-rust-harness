@@ -40,7 +40,7 @@ option(PT_ENABLE_STATS "Collect BVH traversal statistics" OFF)
 # fastest, and only it renders the goldens, since another width may resolve a tie between coincident surfaces the
 # other way. Pinned in the base preset for the same reason as PT_DOUBLE_PRECISION.
 #   cmake --preset release -B build/release-w4 -DPT_BVH_WIDTH=4
-set(PT_BVH_WIDTH "2" CACHE STRING "Branching factor of the BVH every query walks (2, 4 or 8)")
+set(PT_BVH_WIDTH "4" CACHE STRING "Branching factor of the BVH every query walks (2, 4 or 8)")
 set_property(CACHE PT_BVH_WIDTH PROPERTY STRINGS 2 4 8)
 if(NOT PT_BVH_WIDTH MATCHES "^(2|4|8)$")
   message(FATAL_ERROR "PT_BVH_WIDTH must be 2, 4 or 8, got '${PT_BVH_WIDTH}'")
