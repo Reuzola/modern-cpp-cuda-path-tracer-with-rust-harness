@@ -8,6 +8,7 @@
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
+#include "pt/util/cache_line.hpp"
 #include "pt/util/stats.hpp"
 #include <algorithm>
 #include <array>
@@ -90,6 +91,13 @@ static_assert(std::is_trivial_v<BvhChild>);
 
 namespace detail {
 
+// The bytes a node's slots take, before alignment rounds its size up.
+template <std::size_t Width>
+inline constexpr std::size_t wide_node_slot_bytes = Width * (6 * sizeof(Float) + sizeof(BvhChild));
+
+// n rounded up to a whole number of a.
+[[nodiscard]] constexpr std::size_t round_up(std::size_t n, std::size_t a) noexcept { return (n + a - 1) / a * a; }
+
 // Every entry of all three axes set to value: the bounds of a node whose slots are all empty.
 template <std::size_t Width>
 [[nodiscard]] constexpr std::array<std::array<Float, Width>, 3> filled_slabs(Float value) noexcept {
@@ -116,14 +124,19 @@ static_assert(std::is_trivially_default_constructible_v<WideTraversalEntry>);
 
 } // namespace detail
 
+// What every node starts on. A 128-byte node left where the allocator puts it - for a large array, 16 bytes into a
+// line - spans three lines, and every visit pays for the third.
+inline constexpr std::size_t wide_node_alignment = constructive_interference_size;
+
 // One node of a wide BVH: up to Width children, each a box and a reference. Bounds are stored per axis and per
 // side, one entry per child, so one vector load reads the same bound of every child. Leaves live in their parent's
 // slots and have no node of their own. Valid slots come first; the rest hold the empty box, which no slab test
 // accepts - (+inf - o) and (-inf - o) are infinite, never the 0 that turns 0 * inf into NaN - so a traversal may
-// test every slot without reading its reference.
+// test every slot without reading its reference. Aligned so a node spans as few cache lines as its size allows;
+// a std::vector of them is aligned with it.
 template <std::size_t Width>
     requires BvhWidth<Width>
-struct WideBvhNode {
+struct alignas(wide_node_alignment) WideBvhNode {
     std::array<std::array<Float, Width>, 3> lower = detail::filled_slabs<Width>(+infinity);
     std::array<std::array<Float, Width>, 3> upper = detail::filled_slabs<Width>(-infinity);
     std::array<BvhChild, Width> children = detail::empty_children<Width>();
@@ -157,10 +170,12 @@ struct WideBvhNode {
     }
 };
 
-// No padding at any width: a node is its slots and nothing else, and it is copied to a device buffer as it is.
-static_assert(sizeof(WideBvhNode<2>) == 2 * (6 * sizeof(Float) + sizeof(BvhChild)));
-static_assert(sizeof(WideBvhNode<4>) == 4 * (6 * sizeof(Float) + sizeof(BvhChild)));
-static_assert(sizeof(WideBvhNode<8>) == 8 * (6 * sizeof(Float) + sizeof(BvhChild)));
+// A node is its slots, rounded up to whole alignment units. In float every width fills its lines exactly, so nothing
+// is padded; a double node pads to the next line. Trivially copyable either way: it is copied to a device as it is.
+static_assert(sizeof(WideBvhNode<2>) == detail::round_up(detail::wide_node_slot_bytes<2>, wide_node_alignment));
+static_assert(sizeof(WideBvhNode<4>) == detail::round_up(detail::wide_node_slot_bytes<4>, wide_node_alignment));
+static_assert(sizeof(WideBvhNode<8>) == detail::round_up(detail::wide_node_slot_bytes<8>, wide_node_alignment));
+static_assert(!std::is_same_v<Float, float> || sizeof(WideBvhNode<4>) == detail::wide_node_slot_bytes<4>);
 static_assert(std::is_trivially_copyable_v<WideBvhNode<4>>);
 
 // A wide tree without its primitives, as a collapse leaves it. The same
