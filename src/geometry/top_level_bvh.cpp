@@ -85,8 +85,8 @@ LineCrossings TopLevelBvh::crossings(const Ray& r) const noexcept {
     if (topology_.empty()) return found;
     if (!scannable_) return crossings_by_query(r);
 
-    // Only a tree that is one leaf is scannable.
-    const BvhLeaf root = *topology_.root_leaf();
+    // Only a tree that is one leaf is scannable, so the root is there. The constructor ties the two, and the check cannot see that.
+    const BvhLeaf root = *topology_.root_leaf(); // NOLINT(bugprone-unchecked-optional-access)
     if (is_primitive_kind(root.kind)) {
         store_.crossings_in_leaf(root, r, found);
         return found;
