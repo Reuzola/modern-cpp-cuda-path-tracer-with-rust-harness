@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -519,6 +520,54 @@ TEMPLATE_TEST_CASE("a wide tree with no node still answers", "[geometry][wide_bv
         REQUIRE_FALSE(pt::bvh_closest_hit(tree, Ray(Point3(-5, 0.5_f, 0.5_f), Vec3(-1, 0, 0)), visible, record).has_value());
         REQUIRE(calls.empty());
     }
+}
+
+TEMPLATE_TEST_CASE("a ray that is not finite meets nothing and enters no slot", "[geometry][wide_bvh]", Width2, Width4, Width8) {
+    constexpr std::size_t width = TestType::value;
+    const pt::WideBvhTopology<width> tree = pt::collapse_bvh<width>(hand_built_tree());
+
+    // The slots such a ray would wrongly enter: only a width above two leaves any empty in this tree, and without
+    // them the rays below could not fail there, so their presence is part of what is checked.
+    std::size_t empty_slots = 0;
+    for (const pt::WideBvhNode<width>& node : tree.nodes)
+        empty_slots += width - node.child_count();
+    REQUIRE((empty_slots == 0) == (width == 2));
+
+    int calls = 0;
+    const auto count_calls = [&](BvhLeaf, const Interval&) -> std::optional<Float> {
+        ++calls;
+        return std::nullopt;
+    };
+
+    // The control: a finite ray from the same place reaches a leaf, so a silent tree below is the rays' doing.
+    const Point3 origin(0.5_f, 0.5_f, -5.0_f);
+    static_cast<void>(pt::bvh_closest_hit(tree, Ray(origin, Vec3(0, 0, 1)), visible, count_calls));
+    REQUIRE(calls > 0);
+
+    constexpr Float nan = std::numeric_limits<Float>::quiet_NaN();
+    constexpr Float inf = pt::infinity;
+    const std::array<Ray, 6> rays{
+        Ray(origin, Vec3(nan, nan, nan)),     // What normalising a zero vector gives: NaN on every axis
+        Ray(origin, Vec3(inf, inf, inf)),     // Every reciprocal zero, and 0 * inf on every axis
+        Ray(origin, Vec3(nan, 0.0_f, 1.0_f)), // One component suffices: the ray means nothing
+        Ray(origin, Vec3(0.0_f, inf, 1.0_f)),
+        Ray(Point3(nan, 0.5_f, -5.0_f), Vec3(0, 0, 1)), // A non-finite origin, for each kind of bad value
+        Ray(Point3(inf, inf, inf), Vec3(0, 0, 1)),
+    };
+
+    for (std::size_t i = 0; i < rays.size(); ++i) {
+        CAPTURE(i);
+        calls = 0;
+        pt::reset_traversal_stats();
+
+        REQUIRE_FALSE(pt::bvh_closest_hit(tree, rays[i], visible, count_calls).has_value());
+        REQUIRE(calls == 0);
+
+        // Turned away before the root's box, so such a ray costs no box test either.
+        if constexpr (pt::stats_enabled) REQUIRE(pt::traversal_snapshot().node_tests == 0);
+    }
+
+    pt::reset_traversal_stats();
 }
 
 TEMPLATE_TEST_CASE("a wide query counts one visit per node and every slot of it as a box test", "[geometry][wide_bvh][stats]", Width2, Width4, Width8) {
