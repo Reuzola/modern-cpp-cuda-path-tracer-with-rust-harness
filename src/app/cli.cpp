@@ -3,6 +3,7 @@
 #include "pt/io/image_format.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/scene/scene.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/log.hpp"
 #include "pt/util/thread_pool.hpp"
 #include <CLI/CLI.hpp>
@@ -40,6 +41,11 @@ std::variant<CliOptions, int> parse_command_line(int argc, char** argv) {
         {"error", LogLevel::error},
         {"off", LogLevel::off}};
 
+    std::map<std::string, Isa> isa_map;
+    for (const Isa isa : all_isas) {
+        isa_map.emplace(isa_name(isa), isa);
+    }
+
     const CLI::Range positive_int = CLI::Range(1, std::numeric_limits<int>::max());
 
     CLI::App app{"Physically-based path tracer"};
@@ -72,8 +78,11 @@ std::variant<CliOptions, int> parse_command_line(int argc, char** argv) {
 
     app.add_option("-S,--seed", opts.seed, "random seed");
 
-    app.add_option("-t,--threads", opts.threads,
-                   "threads to render with, including the caller; -1 = all but one (default: all hardware threads)");
+    app.add_option("-t,--threads", opts.threads, "threads to render with, including the caller; -1 = all but one (default: all hardware threads)");
+
+    app.add_option("--isa", opts.isa, "instruction set the traversal kernels are built for (default: the best this CPU supports)")
+        ->transform(CLI::CheckedTransformer(isa_map, CLI::ignore_case))
+        ->option_text("ISA:{baseline, avx2}");
 
     // Benchmark mode writes one JSON record to stdout; diagnostics stay on the log
     // sink (stderr), so a caller can append records without filtering.
@@ -125,8 +134,9 @@ std::variant<CliOptions, int> parse_command_line(int argc, char** argv) {
     try {
         app.parse(argc, argv);
 
-        if (opts.threads.has_value() && *opts.threads != -1 && *opts.threads < 1)
-            throw CLI::ValidationError("--threads", "must be -1 or at least 1");
+        if (opts.threads.has_value() && *opts.threads != -1 && *opts.threads < 1) throw CLI::ValidationError("--threads", "must be -1 or at least 1");
+
+        if (opts.isa && !cpu_supports(*opts.isa)) throw CLI::ValidationError("--isa", "this CPU cannot run " + std::string(isa_name(*opts.isa)));
 
         // Not a CLI::PositiveNumber check: it lets "nan" and "inf" through, and either would leave the SAH comparing nothing.
         for (const auto& [name, value] : std::initializer_list<std::pair<std::string_view, Float>>{

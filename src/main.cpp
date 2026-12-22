@@ -12,6 +12,7 @@
 #include "pt/scene/scene.hpp"
 #include "pt/scene/scene_error.hpp"
 #include "pt/scene/scene_loader.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/log.hpp"
 #include "pt/util/stats.hpp"
 #include "pt/util/thread_pool.hpp"
@@ -176,11 +177,13 @@ namespace {
 
     std::optional<pt::Scene> scene;
     try {
-        scene = pt::load_scene(opts.scene, opts.bvh);
+        scene = pt::load_scene(opts.scene, opts.bvh, opts.isa.value_or(pt::best_isa()));
     } catch (const pt::SceneError& e) {
         pt::log_error("{}", e.what());
         return EXIT_FAILURE;
     }
+
+    pt::log_info("Traversal kernels: {}", pt::isa_name(scene->world().isa()));
 
     pt::apply_overrides(*scene, opts);
 

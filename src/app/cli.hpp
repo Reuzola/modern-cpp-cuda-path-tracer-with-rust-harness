@@ -1,6 +1,7 @@
 #pragma once
 #include "pt/geometry/bvh.hpp"
 #include "pt/io/image_format.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/log.hpp"
 #include <cstdint>
 #include <filesystem>
@@ -23,6 +24,7 @@ struct CliOptions { // CLI options with default values
     std::optional<std::uint64_t> seed;
     bool benchmark{false};
     std::optional<int> threads; // Unset: hardware default. -1: all but one.
+    std::optional<Isa> isa;     // Unset: the best this CPU supports
     int bench_runs{3};
     BvhBuildSettings bvh{}; // Engine defaults; each --bvh-* flag overrides one field
 };

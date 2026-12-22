@@ -23,6 +23,7 @@ described in [scene-format.md](scene-format.md).
 | `-d`, `--max-depth` | from the scene | Maximum segments per path, the camera ray included. |
 | `-S`, `--seed` | from the scene | Base seed for sampling. |
 | `-t`, `--threads` | every hardware thread | Threads to render with, the calling one included. `-1` leaves one free. |
+| `--isa` | the best this CPU supports | Instruction set of the traversal kernels: `baseline` or `avx2`. Asking for one this CPU lacks is an error. |
 | `-l`, `--log-level` | `info` | `info`, `warning`, `error` or `off`. |
 | `-b`, `--bench` | off | Measure instead of rendering. See below. |
 | `--version`, `--help` | | |
@@ -32,7 +33,7 @@ file already carries, so the scene stays the description and the command line
 stays the invocation. The overridden value is used for that run only; nothing
 is written back.
 
-Four things are worth knowing before the first surprise:
+Five things are worth knowing before the first surprise:
 
 - **Samples per pixel are rounded down to a perfect square.** Sample positions
   are stratified on an `N × N` grid inside each pixel, so `--spp 50` renders
@@ -48,9 +49,14 @@ Four things are worth knowing before the first surprise:
   traversal counters of the instrumented `release-stats` build: every thread
   counts on its own and the totals are merged, so any thread count reports the
   same figures.
+- **Nor does the instruction set.** One binary carries the traversal kernels
+  more than once and picks a set at start-up; every set produces the same bits
+  and the same counters. `--isa` is there to measure one against another
+  without the noise of comparing two binaries.
 
-Diagnostics — the progress line, the thread count, the BVH summary, the render
-time — go to standard error. The progress line is drawn only at `info`.
+Diagnostics — the progress line, the thread count, the traversal kernels in
+use, the BVH summary, the render time — go to standard error. The progress line
+is drawn only at `info`.
 
 ### Benchmark mode
 
