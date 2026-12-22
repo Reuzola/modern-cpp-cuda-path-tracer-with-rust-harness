@@ -131,9 +131,10 @@ inline constexpr std::size_t wide_node_alignment = constructive_interference_siz
 // One node of a wide BVH: up to Width children, each a box and a reference. Bounds are stored per axis and per
 // side, one entry per child, so one vector load reads the same bound of every child. Leaves live in their parent's
 // slots and have no node of their own. Valid slots come first; the rest hold the empty box, which the slab test of a
-// finite ray never accepts - (+inf - o) and (-inf - o) are infinite, never the 0 that turns 0 * inf into NaN - so a
-// traversal that asks only finite rays may test every slot without reading its reference. Aligned so a node spans as
-// few cache lines as its size allows; a std::vector of them is aligned with it.
+// finite ray never accepts - (+inf - o) and (-inf - o) are infinite, never the 0 that turns 0 * inf into NaN. A
+// traversal may therefore test every slot without reading its reference, but must check that a slot it enters holds
+// something: a non-finite ray is let into empty ones. Aligned so a node spans as few cache lines as its size allows;
+// a std::vector of them is aligned with it.
 template <std::size_t Width>
     requires BvhWidth<Width>
 struct alignas(wide_node_alignment) WideBvhNode {
@@ -226,7 +227,7 @@ concept BvhLeafTest = std::invocable<F&, const BvhLeaf&, const Interval&> &&
 // t_enter[k] then holds the distance the ray enters it at; entries of slots missed are left untouched. This is the
 // scalar reference: each slot runs Aabb::intersect itself, so it answers exactly what its box would, NaN cases
 // included. Any other implementation - a vectorized one above all - must agree with it lane by lane. Empty slots are
-// tested like the rest; a finite ray rejects their empty box, and bvh_closest_hit asks no other.
+// tested like the rest; a finite ray rejects their empty box, a non-finite one may not.
 template <std::size_t Width>
 [[nodiscard]] std::uint32_t intersect_children(const WideBvhNode<Width>& node, const Point3& origin, const Vec3& inv_dir,
                                                const Interval& ray_t, std::array<Float, Width>& t_enter) noexcept {
@@ -252,10 +253,6 @@ template <std::size_t Width, BvhLeafTest LeafTest>
     assert(ray_t.min >= 0);
     if (topology.empty()) return std::nullopt;
 
-    // A ray with a non-finite origin or direction has nothing to meet, and is turned away before any box. It has to be:
-    // its slab distances are NaN on every axis, which the conservative box test keeps, so it would enter empty slots.
-    if (!is_finite(r.origin()) || !is_finite(r.direction())) return std::nullopt;
-
     // Divided once per query, not once per node. It must live here rather than in Ray: a bottom-level tree is
     // walked with the ray moved into its instance's space, which has a direction of its own.
     const Vec3 inv_dir(1.0_f / r.direction().x(), 1.0_f / r.direction().y(), 1.0_f / r.direction().z());
@@ -274,13 +271,17 @@ template <std::size_t Width, BvhLeafTest LeafTest>
     BvhChild current = topology.root;
 
     while (true) {
+        // A leaf or a node. Anything else is an empty slot, entered only by a ray whose origin or direction is not
+        // finite - its slab distances are NaN on every axis, which the conservative box test keeps - and it holds
+        // nothing, so it goes straight to the pop step. Checked here, once per node entered, rather than on the ray
+        // once per query: that cost scenes whose tree is a single leaf several percent.
         if (current.is_leaf()) {
             // The whole leaf is the test's to consume; then fall through to the pop step.
             if (const std::optional<Float> t = leaf_test(current.leaf(), Interval(ray_t.min, closest))) {
                 is_hit = true;
                 closest = *t;
             }
-        } else { // interior branch
+        } else if (current.is_node()) { // interior branch
             count_node_visit();
             const WideBvhNode<Width>& node = topology.nodes[current.node()];
             count_node_tests(Width); // Every slot is tested, empty ones included: that is the work this step does

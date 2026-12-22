@@ -101,11 +101,6 @@ private:
     return v / v.length();
 }
 
-// Whether no component is infinite or NaN.
-[[nodiscard]] inline bool is_finite(const Vec3& v) noexcept {
-    return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z());
-}
-
 [[nodiscard]] constexpr Vec3 reflect(const Vec3& v, const Vec3& n) noexcept {
     return v - 2 * dot(v, n) * n;
 }

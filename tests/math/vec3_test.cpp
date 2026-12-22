@@ -11,8 +11,6 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <cstddef>
-#include <initializer_list>
-#include <limits>
 
 namespace {
 
@@ -72,27 +70,6 @@ TEST_CASE("unit_vector rescales without turning the vector", "[math][vec3]") {
     SECTION("magnitude does not matter") {
         require_near(unit_vector(1.0e12_f * v).length(), 1.0_f);
         require_vec_near(unit_vector(1.0e12_f * v), unit);
-    }
-}
-
-TEST_CASE("is_finite rejects an infinite or NaN value in any component", "[math][vec3]") {
-    const Float nan = std::numeric_limits<Float>::quiet_NaN();
-    const Float inf = std::numeric_limits<Float>::infinity();
-    const Float largest = std::numeric_limits<Float>::max();
-
-    REQUIRE(pt::is_finite(Vec3(1.0_f, -2.0_f, 3.0_f)));
-
-    // The edges of the finite range are finite: the largest magnitude either way, and the smallest denormal.
-    REQUIRE(pt::is_finite(Vec3(largest, -largest, std::numeric_limits<Float>::denorm_min())));
-
-    // One bad component at a time, in each position: a check that skipped an axis fails here.
-    for (int axis = 0; axis < 3; ++axis) {
-        for (const Float bad : {nan, inf, -inf}) {
-            Vec3 v(1.0_f, 1.0_f, 1.0_f);
-            v[axis] = bad;
-            CAPTURE(axis, bad);
-            REQUIRE_FALSE(pt::is_finite(v));
-        }
     }
 }
 
