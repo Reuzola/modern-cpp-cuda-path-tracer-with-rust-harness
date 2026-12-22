@@ -30,13 +30,14 @@ inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhLeaf::c
 
 // What testing one primitive of each kind costs, in the units of traversal_cost. An instance's figure is
 // the toll for entering it - moving the ray into its space - and leaves out the tree behind it.
-// The defaults were measured on the benchmark scenes with today's scalar kernels by scripts/sweep-bvh.sh: one
-// node visit per primitive test, four per instance entry. Cheaper primitives won on average but lost a mixed scene
-// by more than the noise. Faster kernels move these figures, so the sweep is rerun when the kernels change.
+// The defaults were measured on the benchmark scenes, in four-wide trees with today's scalar kernels, by
+// scripts/sweep-bvh.sh: three quarters of a node visit per primitive test, four per instance entry. Half a visit
+// won on average but lost a mixed scene by more than the noise, and one and a half lost by double digits on three.
+// Faster kernels and another width move these figures, so the sweep is rerun when either changes.
 struct PrimitiveCosts {
-    Float sphere{1.0_f};
-    Float quad{1.0_f};
-    Float triangle{1.0_f};
+    Float sphere{0.75_f};
+    Float quad{0.75_f};
+    Float triangle{0.75_f};
     Float instance{4.0_f};
 
     [[nodiscard]] constexpr Float of(PrimitiveKind kind) const noexcept {
@@ -59,8 +60,8 @@ struct PrimitiveCosts {
 struct BvhBuildSettings {
     Float traversal_cost{1.0_f};
     PrimitiveCosts intersection_cost{}; // The table a level prices its primitives by; the topology build reads only the prices it is handed
-    int bin_count{12};
-    int max_leaf_size{8}; // Binds only once primitives cost no more than a node visit; past it a leaf is not representable
+    int bin_count{12};                  // 16 to 32 measured within noise of 12 in four-wide trees, at up to 30% more build time
+    int max_leaf_size{8};               // Binds only once primitives cost no more than a node visit; past it a leaf is not representable
 
     // Cap on node depth. A node that could no longer afford an SAH split under it is halved instead,
     // so a tree over n primitives is at most max(depth_limit, ceil(log2 n)) deep.
