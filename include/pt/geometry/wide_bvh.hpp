@@ -242,12 +242,30 @@ template <std::size_t Width>
     return hits;
 }
 
+// A node test: answers what intersect_children does, lane by lane, for a node of this width. The one step of the
+// traversal an instruction set may replace; the order of visits, the stack and the empty-slot check stay shared.
+template <typename F, std::size_t Width>
+concept BvhChildTest = requires(const F& test, const WideBvhNode<Width>& node, const Point3& origin, const Vec3& inv_dir,
+                                const Interval& ray_t, std::array<Float, Width>& t_enter) {
+    { test(node, origin, inv_dir, ray_t, t_enter) } noexcept -> std::same_as<std::uint32_t>;
+};
+
+// The scalar reference as a node test, at any width.
+struct ScalarChildTest {
+    template <std::size_t Width>
+    [[nodiscard]] std::uint32_t operator()(const WideBvhNode<Width>& node, const Point3& origin, const Vec3& inv_dir,
+                                           const Interval& ray_t, std::array<Float, Width>& t_enter) const noexcept {
+        return intersect_children(node, origin, inv_dir, ray_t, t_enter);
+    }
+};
+
 // Iterative, distance-ordered traversal of a wide tree. Every slot of a node is tested in one step; the nearest child
 // hit is entered directly and the rest are deferred with their entry distances, nearest on top, so a hit found first
 // can reject them later with a single comparison. Leaves are entered like nodes but read no node: they live in their
 // parent's slots. At width 2 it asks the same boxes and the same leaves in the same order as the binary traversal.
-template <std::size_t Width, BvhLeafTest LeafTest>
-[[nodiscard]] std::optional<Float> bvh_closest_hit(const WideBvhTopology<Width>& topology, const Ray& r, const Interval& ray_t, LeafTest leaf_test) {
+template <std::size_t Width, BvhLeafTest LeafTest, BvhChildTest<Width> ChildTest = ScalarChildTest>
+[[nodiscard]] std::optional<Float> bvh_closest_hit(const WideBvhTopology<Width>& topology, const Ray& r, const Interval& ray_t,
+                                                   LeafTest leaf_test, ChildTest child_test = {}) {
     // The node test widens its bounds for distances ahead of the origin only: a query that reached
     // behind it could lose a box there.
     assert(ray_t.min >= 0);
@@ -287,7 +305,7 @@ template <std::size_t Width, BvhLeafTest LeafTest>
             count_node_tests(Width); // Every slot is tested, empty ones included: that is the work this step does
 
             std::array<Float, Width> t_enter; // NOLINT(cppcoreguidelines-pro-type-member-init): only slots hit are read
-            const std::uint32_t hits = intersect_children(node, r.origin(), inv_dir, Interval(ray_t.min, closest), t_enter);
+            const std::uint32_t hits = child_test(node, r.origin(), inv_dir, Interval(ray_t.min, closest), t_enter);
             if (hits != 0) {
                 std::array<std::uint32_t, Width> order; // NOLINT(cppcoreguidelines-pro-type-member-init): only the first count are read
                 std::size_t count = 0;

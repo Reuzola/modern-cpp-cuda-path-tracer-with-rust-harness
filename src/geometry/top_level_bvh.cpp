@@ -44,42 +44,6 @@ TopLevelBvh::TopLevelBvh(std::span<const LevelItem> items, std::vector<BottomLev
     }
 }
 
-bool TopLevelBvh::intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out) const noexcept {
-    // The caller's report is the one candidate state for both levels. Every report is nearer than all before it,
-    // wherever it came from, so the kind of the latest report and the instance it came through name the winner
-    // together. Written only by reports, which is what leaves `out` untouched on a miss.
-    const std::optional<Float> found = bvh_closest_hit(
-        topology_, r, ray_t, [&](BvhLeaf leaf, const Interval& open) -> std::optional<Float> {
-            if (is_primitive_kind(leaf.kind)) {
-                const std::optional<Float> t = store_.closest_in_leaf(leaf, r, open, out.primitive);
-                if (t) out.instance = SurfaceHit::no_instance;
-                return t;
-            }
-
-            // An instance run, narrowing as it goes like any other leaf.
-            Float closest = open.max;
-            bool leaf_hit{false};
-
-            const std::uint32_t end = leaf.offset + static_cast<std::uint32_t>(leaf.count);
-            for (std::uint32_t slot = leaf.offset; slot < end; ++slot) {
-                count_instance_entry();
-
-                const Instance& instance = instances_[slot];
-                const Ray local = instance.to_local(r);
-                const std::optional<Float> t = bottom_levels_[instance.bvh()].closest(local, Interval(open.min, closest), out.primitive);
-                if (t) {
-                    closest = *t;
-                    out.instance = slot;
-                    leaf_hit = true;
-                }
-            }
-
-            return leaf_hit ? std::optional<Float>(closest) : std::nullopt;
-        });
-
-    return found.has_value();
-}
-
 LineCrossings TopLevelBvh::crossings(const Ray& r) const noexcept {
     LineCrossings found;
     if (topology_.empty()) return found;

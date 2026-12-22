@@ -5,6 +5,7 @@
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_store.hpp"
+#include "pt/geometry/traversal_kernels.hpp"
 #include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
@@ -47,7 +48,9 @@ public:
     // `out` untouched. Fills no record: the caller may find that something else - a medium in front of the
     // surface - takes its place. An out-parameter rather than an optional, as the kernels below it use: the leaf
     // scans write the winner straight into the caller's report, with no local copy to clear and hand back.
-    [[nodiscard]] bool intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out) const noexcept;
+    [[nodiscard]] bool intersect(const Ray& r, const Interval& ray_t, SurfaceHit& out) const noexcept {
+        return kernels_->closest_hit(*this, r, ray_t, out);
+    }
 
     // The crossings of r's line with the surfaces this tree holds, around r's origin. A tree that is one leaf,
     // whose instances lead to trees that are each one leaf, is scanned in a single pass over the line with
@@ -73,15 +76,18 @@ public:
     [[nodiscard]] Aabb bounding_box() const noexcept;
 
     [[nodiscard]] const WideTopology& topology() const noexcept { return topology_; }
+    [[nodiscard]] const PrimitiveStore& store() const noexcept { return store_; }
+    [[nodiscard]] std::span<const Instance> instances() const noexcept { return instances_; }
     [[nodiscard]] std::size_t instance_count() const noexcept { return instances_.size(); }
     [[nodiscard]] std::span<const BottomLevelBvh> bottom_levels() const noexcept { return bottom_levels_; }
 
 private:
     WideTopology topology_;
-    PrimitiveStore store_;                      // This tree's own primitives
-    std::vector<Instance> instances_;           // Leaf order
-    std::vector<BottomLevelBvh> bottom_levels_; // What instances_ name by index
-    bool scannable_{false};                     // Set once built: the root is a leaf, and so is every tree its instances name
+    PrimitiveStore store_;                                         // This tree's own primitives
+    std::vector<Instance> instances_;                              // Leaf order
+    std::vector<BottomLevelBvh> bottom_levels_;                    // What instances_ name by index
+    const TraversalKernels* kernels_{&baseline_traversal_kernels}; // How this tree is walked; never null, never owned
+    bool scannable_{false};                                        // Set once built: the root is a leaf, and so is every tree its instances name
 
     // The same answer through queries, for a tree too large to scan.
     [[nodiscard]] LineCrossings crossings_by_query(const Ray& r) const noexcept;

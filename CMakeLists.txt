@@ -173,6 +173,7 @@ add_library(pathtracer_core STATIC
   src/geometry/scene_graph.cpp
   src/geometry/sphere.cpp
   src/geometry/top_level_bvh.cpp
+  src/geometry/traversal_kernels.cpp
   src/geometry/triangle.cpp
   src/geometry/wide_bvh.cpp
 

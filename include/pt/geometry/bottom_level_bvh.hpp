@@ -43,6 +43,7 @@ public:
     [[nodiscard]] Aabb bounding_box() const noexcept;
 
     [[nodiscard]] const WideTopology& topology() const noexcept { return topology_; }
+    [[nodiscard]] const PrimitiveStore& store() const noexcept { return store_; }
 
 private:
     WideTopology topology_;
