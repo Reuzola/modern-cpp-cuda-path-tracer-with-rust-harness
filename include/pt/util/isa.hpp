@@ -1,14 +1,13 @@
 #pragma once
 #include "pt/util/unreachable.hpp"
 #include <array>
-#include <cstdint>
 #include <string_view>
 
 namespace pt {
 
 // The instruction sets the engine carries kernels for, in ascending order: a machine that runs one runs every
 // earlier one. Each names a build of the same kernels, and all of them must produce the same bits.
-enum class Isa : std::uint8_t {
+enum class Isa {
     baseline, // Whatever the binary was compiled for: always runnable
     avx2,
 };

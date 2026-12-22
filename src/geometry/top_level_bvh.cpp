@@ -6,6 +6,7 @@
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/geometry/primitive_store.hpp"
+#include "pt/geometry/traversal_kernels.hpp"
 #include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/constants.hpp"
@@ -13,6 +14,7 @@
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
 #include "pt/math/vec3.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/stats.hpp"
 #include <algorithm>
 #include <cstdint>
@@ -23,8 +25,8 @@
 
 namespace pt {
 
-TopLevelBvh::TopLevelBvh(std::span<const LevelItem> items, std::vector<BottomLevelBvh> bottom_levels, const BvhBuildSettings& settings)
-    : bottom_levels_(std::move(bottom_levels)) {
+TopLevelBvh::TopLevelBvh(std::span<const LevelItem> items, std::vector<BottomLevelBvh> bottom_levels, const BvhBuildSettings& settings, Isa isa)
+    : bottom_levels_(std::move(bottom_levels)), kernels_(&traversal_kernels(isa)) {
     std::vector<Aabb> bounds;
     bounds.reserve(bottom_levels_.size());
     for (const BottomLevelBvh& level : bottom_levels_) {

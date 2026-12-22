@@ -11,6 +11,7 @@
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
+#include "pt/util/isa.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -42,7 +43,8 @@ public:
     TopLevelBvh() = default;
 
     // Every instance among `items` names a tree of `bottom_levels` by index; the tree takes them over.
-    TopLevelBvh(std::span<const LevelItem> items, std::vector<BottomLevelBvh> bottom_levels, const BvhBuildSettings& settings = {});
+    // Queries run on the kernels built for isa, which this CPU must support.
+    TopLevelBvh(std::span<const LevelItem> items, std::vector<BottomLevelBvh> bottom_levels, const BvhBuildSettings& settings = {}, Isa isa = best_isa());
 
     // The closest hit inside ray_t, as the leaves reported it, written into `out`; false on a miss, which leaves
     // `out` untouched. Fills no record: the caller may find that something else - a medium in front of the
@@ -76,6 +78,8 @@ public:
     [[nodiscard]] Aabb bounding_box() const noexcept;
 
     [[nodiscard]] const WideTopology& topology() const noexcept { return topology_; }
+    // The instruction set of the kernels queries run on.
+    [[nodiscard]] Isa isa() const noexcept { return kernels_->isa; }
     [[nodiscard]] const PrimitiveStore& store() const noexcept { return store_; }
     [[nodiscard]] std::span<const Instance> instances() const noexcept { return instances_; }
     [[nodiscard]] std::size_t instance_count() const noexcept { return instances_.size(); }

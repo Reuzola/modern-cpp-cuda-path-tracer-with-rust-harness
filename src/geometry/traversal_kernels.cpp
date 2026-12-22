@@ -3,6 +3,9 @@
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
+#include "pt/util/isa.hpp"
+#include "pt/util/unreachable.hpp"
+#include <cassert>
 
 namespace pt {
 
@@ -16,6 +19,20 @@ bool closest_hit_baseline(const TopLevelBvh& world, const Ray& r, const Interval
 
 } // namespace
 
-constinit const TraversalKernels baseline_traversal_kernels{.closest_hit = closest_hit_baseline};
+constinit const TraversalKernels baseline_traversal_kernels{.isa = Isa::baseline, .closest_hit = closest_hit_baseline};
+
+const TraversalKernels& traversal_kernels(Isa isa) noexcept {
+    assert(cpu_supports(isa));
+    switch (isa) {
+    case Isa::baseline: return baseline_traversal_kernels;
+    case Isa::avx2:
+#if defined(__x86_64__)
+        return avx2_traversal_kernels;
+#else
+        break;
+#endif
+    }
+    unreachable();
+}
 
 } // namespace pt

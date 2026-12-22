@@ -29,6 +29,7 @@
 #include "pt/textures/noise_texture.hpp"
 #include "pt/textures/solid_color.hpp"
 #include "pt/textures/texture_ref.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/overloaded.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -592,7 +593,7 @@ void parse_render(const Json& doc, LoadContext& ctx) {
 
 } // namespace
 
-Scene load_scene(const std::filesystem::path& path, const BvhBuildSettings& bvh_settings) {
+Scene load_scene(const std::filesystem::path& path, const BvhBuildSettings& bvh_settings, Isa isa) {
     std::ifstream stream(path);
     if (!stream.is_open()) throw SceneError(std::format("Cannot open scene file '{}'", path.string()));
 
@@ -627,7 +628,7 @@ Scene load_scene(const std::filesystem::path& path, const BvhBuildSettings& bvh_
         throw SceneError(std::format("Cannot read scene file '{}': {}", path.string(), e.what()));
     }
 
-    scene.build_bvh(bvh_settings);
+    scene.build_bvh(bvh_settings, isa);
 
     return scene;
 }

@@ -7,6 +7,7 @@
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/math/transform.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/overloaded.hpp"
 #include <chrono>
 #include <cstdint>
@@ -142,13 +143,13 @@ LevelPlan plan_levels(std::span<const SceneNode> roots) {
     return std::move(flattener).finish(std::move(top));
 }
 
-TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats, const BvhBuildSettings& settings) {
+TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats, const BvhBuildSettings& settings, Isa isa) {
     std::vector<BottomLevelBvh> bottoms;
     bottoms.reserve(plan.bottoms.size());
     for (const PlannedLevel& level : plan.bottoms) {
         bottoms.push_back(build_timed<BottomLevelBvh>(stats, std::span<const LevelItem>(level.items), settings));
     }
-    return build_timed<TopLevelBvh>(stats, std::span<const LevelItem>(plan.top.items), std::move(bottoms), settings);
+    return build_timed<TopLevelBvh>(stats, std::span<const LevelItem>(plan.top.items), std::move(bottoms), settings, isa);
 }
 
 } // namespace pt

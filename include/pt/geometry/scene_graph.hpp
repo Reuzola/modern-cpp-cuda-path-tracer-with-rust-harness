@@ -4,6 +4,7 @@
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/math/transform.hpp"
+#include "pt/util/isa.hpp"
 #include <memory>
 #include <span>
 #include <variant>
@@ -66,6 +67,7 @@ struct LevelPlan {
 
 /// Builds every tree `plan` describes, bottom levels first, all with `settings`: an instance's price carries what
 /// sets a top level apart. Each tree built is folded into `stats` when it is non-null.
-[[nodiscard]] TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats = nullptr, const BvhBuildSettings& settings = {});
+/// Queries on the result run on the kernels built for `isa`.
+[[nodiscard]] TopLevelBvh build_levels(const LevelPlan& plan, BvhStats* stats = nullptr, const BvhBuildSettings& settings = {}, Isa isa = best_isa());
 
 } // namespace pt

@@ -17,6 +17,7 @@
 #include "pt/textures/texture.hpp"
 #include "pt/textures/texture_ref.hpp"
 #include "pt/util/arena.hpp"
+#include "pt/util/isa.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -101,9 +102,9 @@ public:
     // Where every staged object will be placed, without building anything: the plan build_bvh() builds.
     [[nodiscard]] LevelPlan plan() const;
 
-    // Builds the world and the media from everything staged, every tree with settings.
+    // Builds the world and the media from everything staged, every tree with settings and queried with isa's kernels.
     // Once only: anything staged afterwards would join nothing.
-    void build_bvh(const BvhBuildSettings& settings = {});
+    void build_bvh(const BvhBuildSettings& settings = {}, Isa isa = best_isa());
 
     // Staged like an object: the boundary is flattened into a tree of its own
     // when build_bvh() runs, and never joins the world.

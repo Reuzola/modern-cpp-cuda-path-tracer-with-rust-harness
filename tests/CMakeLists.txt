@@ -37,6 +37,7 @@ add_executable(pathtracer_tests
   geometry/self_intersection_test.cpp
   geometry/sphere_test.cpp
   geometry/top_level_bvh_test.cpp
+  geometry/traversal_kernels_test.cpp
   geometry/triangle_test.cpp
   geometry/wide_bvh_test.cpp
 
