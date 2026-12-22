@@ -9,8 +9,9 @@
 
 namespace pt {
 
-// One node of the flat BVH. Nodes are laid out depth first, which places the left
-// child directly after its parent, so only the right child needs a stored index.
+// One node of the binary tree the SAH build produces, kept only until the collapse turns it into the wide format
+// queries walk. Nodes are laid out depth first, which places the left child directly after its parent, so only the
+// right child needs a stored index.
 struct BvhNode {
     Aabb bbox;
     // Right child index when interior. When leaf, its first slot: in the build's
@@ -28,7 +29,8 @@ struct BvhNode {
     }
 };
 
-// Layout guard: bounds + index data (32B float / 56B double) to preserve hot loop cache efficiency.
+// Layout guard: bounds + index data (32B float / 56B double). Short-lived, but the collapse holds a whole tree of
+// them next to the wide one, so their size is part of the build's peak footprint.
 static_assert(sizeof(BvhNode) == 6 * sizeof(Float) + 8);
 
 // A leaf hands its count over whole, so the node's field is exactly as wide as the run's.

@@ -126,6 +126,9 @@ these differ:
   test and a leaf test for every entry into one of them. Records taken while
   groups and meshes were trees of their own count the same for every entry into
   one of those.
+- The tree's width — for counters. A step into a wide node tests every slot,
+  empty ones included, and a leaf, held in its parent's slot, is no step of
+  its own.
 - The source revision, or a dirty working tree. The record cannot see the
   latter; this one is discipline, not a check.
 - The machine, or its thermal, power or load state — except for counters; see
@@ -139,17 +142,24 @@ Statistics and timing may be quoted together only from the same record.
 - **Trees** — BVHs the scene builds: the world's, one per medium boundary, and
   one per object placed under transforms, however many place it. Groups and
   meshes dissolve into the tree holding them; nested transforms compose.
-- **Nodes / Leaves** — size of the flat node array / leaf nodes, each holding a
-  contiguous range of primitives.
+- **Nodes / Leaves** — size of the flat node array / leaves, each a contiguous
+  range of primitives. In a wide tree a node has up to four children, and a
+  leaf is one of them rather than a node of its own.
 - **Depth** — the longest root-to-node path; a single-node tree is depth 0.
 - **Build** — construction time over all trees, including reading primitive
   bounds and copying each tree’s primitives into leaf order.
-- **Node tests/ray** — box tests per ray query; both children are tested before
-  descending.
+- **Node tests/ray** — box tests per ray query: each tree's root, every child
+  slot of a node entered — tested before descending, empty slots included —
+  and each medium's box.
+- **Node visits/ray** — nodes entered per ray query, each one read of the node
+  array; a leaf, held in its parent's slot, costs none. Not in the baseline
+  tables.
 - **Leaf tests/ray** — primitive tests issued by leaves per ray query, in every
-  tree, a box's faces and a medium's boundary included, plus one per instance
-  entered.
-- **Total** — the sum of the two, and the comparable aggregate.
+  tree, a box's faces and a medium's boundary included. Older records counted
+  one more per instance entered; current ones count those apart, as instance
+  entries.
+- **Total** — node tests, leaf tests and instance entries per query, and the
+  comparable aggregate.
 - **Ray queries** — top-level `hit()` calls: primary rays plus every bounce.
 - **Queries/primary** — ray queries per primary ray: a direct measure of path
   length.
@@ -397,3 +407,32 @@ intersection, are in this file's history. What is worth keeping:
   instance as one primitive — in a transform of its own the ground is back to
   its earlier test count — and 10% on `cornell_smoke`, whose transformed media
   boundaries are now walked through two trees per query.
+- The wide format and the build prices re-measured for it, against the
+  revision before either (`2b8bddd5485a`), paired on 2026-12-22 against
+  `069f0588db0e`, five pinned one-thread rounds and three at sixteen threads:
+  one-thread time fell 7.4% by geometric mean and sixteen-thread time 8.7%;
+  16–18% on `checkered_spheres` and `mesh_showcase`, 13% on `neon_cathedral`,
+  8–10% on `cornell_box` and `cornell_smoke`. `area_lights` rose 1.3%: its
+  four leaves share one node, and a query tests five boxes where the binary
+  tree averaged 4.1. Peak RSS of `argent_weave` fell from 244 to 238 MiB. At
+  the same seed 10 of 13 images are bit-identical between the two revisions;
+  the other three differ at least 250 times less than two seeds of one
+  revision do (8×8 block RMSE).
+- Build prices, swept again on four-wide trees: a primitive test at three
+  quarters of a node visit keeps a tree out of scenes too small to need one —
+  `perlin_spheres` 10.7% and `cornell_box` 3.0% faster — and lowers the
+  one-thread geometric mean by 1.5%. Half a visit lost `gilded_orrery` by
+  5.9%, and a quad at half alone by 10%. Bins from 16 to 32 stayed within 0.6%
+  of 12 at up to 29% more build time; leaf caps from 6 to 16 changed nothing.
+- `showcase` renders 2.2% faster with its ground in a transform of its own:
+  rays above the ground then skip a tree they otherwise share with it, 8% fewer
+  tests per query. The instance's price is not the cause. Binning along all
+  three axes instead of the widest, in a build kept out of the repository,
+  recovers 1.7 points of those 8 and costs closed scenes 4–8% more tests;
+  giving groups trees of their own would undo the gains on `neon_cathedral`
+  and `gilded_orrery` above. Neither was adopted.
+- A ray whose origin or direction is not finite has NaN slab distances on every
+  axis, which the conservative box test keeps, so it can reach a wide node's
+  empty slots. The traversal skips such a slot where it enters a node, at no
+  measurable cost; checking the ray once per query instead cost 2.1% on
+  average and 5.3% on `earth`, whose tree is a single leaf.

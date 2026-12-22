@@ -11,8 +11,8 @@ inline constexpr bool stats_enabled = false;
 #endif
 
 struct TraversalStats {
-    std::uint64_t node_visits{};      // Nodes the traversal loop entered, leaf or interior: one per step, each a read of the node array
-    std::uint64_t node_tests{};       // Box tests of every kind: a tree's root, a node's children, a medium's box
+    std::uint64_t node_visits{};      // Nodes the traversal loop entered, each a read of the node array; a leaf, in its parent's slot, is none
+    std::uint64_t node_tests{};       // Box tests of every kind: a tree's root, every slot of a node entered - empty ones included - a medium's box
     std::uint64_t leaf_tests{};       // Primitive tests in leaves, at every level
     std::uint64_t instance_entries{}; // Rays moved into an instance's space to walk its tree
     std::uint64_t ray_queries{};      // Top-level queries: primary rays and every bounce

@@ -154,8 +154,8 @@ struct RangeSummary {
 
 // Stable two-way partition: the left side is compacted in place, the right side parked in uninitialized
 // storage and copied back behind it. Same order as std::stable_partition, which also constructs every element
-// of its temporary buffer - work that costs more than the partition itself. No state outlives a call, so
-// subtrees partitioned concurrently share nothing; nothing between allocate and deallocate can throw.
+// of its temporary buffer - work that costs more than the partition itself. The storage is the call's own: a buffer kept
+// by the builder for the whole build measured a higher peak footprint. Nothing between allocate and deallocate can throw.
 template <std::predicate<const PrimitiveInfo&> KeepLeft>
 [[nodiscard]] std::size_t stable_partition_through_temporary(std::span<PrimitiveInfo> prims, KeepLeft keep_left) {
     std::allocator<PrimitiveInfo> alloc;
