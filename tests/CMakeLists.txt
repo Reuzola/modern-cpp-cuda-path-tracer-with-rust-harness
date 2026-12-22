@@ -6,6 +6,7 @@ add_executable(pathtracer_tests
   smoke/smoke_test.cpp
 
   util/arena_test.cpp
+  util/isa_test.cpp
   util/log_test.cpp
   util/overloaded_test.cpp
   util/parallel_for_test.cpp

@@ -142,6 +142,7 @@ find_package(Threads REQUIRED)
 
 # pathtracer_core - the engine. Sources listed inline for greppability.
 add_library(pathtracer_core STATIC
+  src/util/isa.cpp
   src/util/log.cpp
   src/util/stats.cpp
   src/util/thread_pool.cpp
