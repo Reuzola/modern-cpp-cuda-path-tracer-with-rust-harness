@@ -20,7 +20,7 @@ bool cpu_supports(Isa isa) noexcept {
 
 Isa best_isa() noexcept {
     Isa best{Isa::baseline};
-    for (Isa isa : all_isas) {
+    for (const Isa isa : all_isas) {
         if (cpu_supports(isa)) best = isa;
     }
     return best;
