@@ -277,7 +277,9 @@ else
     # One line per scene and configuration, grouped by scene, with every test per ray and every step per ray
     # against the first configuration. A step is not a test: a wider node takes fewer steps and tests more boxes
     # in each, so the two are reported apart. SAH cost compares only between configurations that price alike.
+    # A reference tree that is a single leaf takes no step at all, and no change can be stated against it.
     awk -F'\t' -v configs="${names[*]}" -v scenes="${scenes[*]}" '
+        function change(now, ref) { return ref > 0 ? sprintf("%+.2f", 100 * (now / ref - 1)) : "-" }
         { for (f = 3; f <= 10; f++) value[$1, $2, f] = $f }
         END {
             nc = split(configs, c, " ")
@@ -289,9 +291,9 @@ else
                 for (j = 1; j <= nc; j++) {
                     tests = value[s[i], c[j], 3] + value[s[i], c[j], 4] + value[s[i], c[j], 5]
                     visits = value[s[i], c[j], 6]
-                    printf "%s\t%s\t%.2f\t%.3f\t%.3f\t%.2f\t%+.2f\t%.2f\t%+.2f\t%d\t%d\t%.1f\t%.3f\n", s[i], c[j],
+                    printf "%s\t%s\t%.2f\t%.3f\t%.3f\t%.2f\t%s\t%.2f\t%s\t%d\t%d\t%.1f\t%.3f\n", s[i], c[j],
                         value[s[i], c[j], 3], value[s[i], c[j], 4], value[s[i], c[j], 5], tests,
-                        100 * (tests / ref - 1), visits, 100 * (visits / ref_visits - 1),
+                        change(tests, ref), visits, change(visits, ref_visits),
                         value[s[i], c[j], 7], value[s[i], c[j], 8], value[s[i], c[j], 9], value[s[i], c[j], 10]
                 }
             }
