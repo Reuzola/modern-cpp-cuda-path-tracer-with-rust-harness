@@ -1,5 +1,6 @@
 #include "pt/geometry/constant_medium.hpp"
 #include "pt/core/hit_record.hpp"
+#include "pt/geometry/bvh.hpp"
 #include "pt/geometry/primitive_store.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material_ref.hpp"
@@ -64,6 +65,12 @@ std::optional<Interval> ConstantMedium::inside(const Ray& r) const noexcept {
     // Outside, so the first crossing ahead is the entry and the next one the exit. One crossing alone is an
     // open surface or a tangent, and holds nothing.
     return Interval(crossings.ahead, crossings.past_ahead);
+}
+
+BvhBuildSettings boundary_build_settings(const BvhBuildSettings& world) noexcept {
+    BvhBuildSettings settings = world;
+    settings.traversal_cost *= 2.0_f;
+    return settings;
 }
 
 } // namespace pt

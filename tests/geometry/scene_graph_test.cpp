@@ -3,6 +3,7 @@
 #include "pt/geometry/box.hpp"
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/bvh_leaf.hpp"
+#include "pt/geometry/constant_medium.hpp"
 #include "pt/geometry/instance.hpp"
 #include "pt/geometry/level.hpp"
 #include "pt/geometry/mesh.hpp"
@@ -363,6 +364,28 @@ TEST_CASE("a box is one leaf because its prices say so, not because a rule does"
         const pt::TopLevelBvh world = pt::build_levels(pt::plan_levels(roots), nullptr, dear);
 
         REQUIRE_FALSE(world.topology().root_leaf().has_value());
+    }
+}
+
+TEST_CASE("a box that bounds a medium is one leaf at the default prices", "[geometry][scene_graph]") {
+    Objects objects;
+    SceneGraph graph;
+    Sampler sampler{pt::sampler_seed(58, 0, 0)};
+    const BvhBuildSettings settings = pt::boundary_build_settings(BvhBuildSettings{});
+
+    // Only a boundary in one leaf is scanned; any other is asked with two or three queries, for the same answer.
+    // Nothing but the time would show the difference, so the shape is what has to be held.
+    for (int i = 0; i < 100; ++i) {
+        const BoxFaces crate = objects.box(sampler);
+        CAPTURE(i);
+
+        const std::vector<SceneNode> bare{crate};
+        REQUIRE(pt::build_levels(pt::plan_levels(bare), nullptr, settings).topology().root_leaf().has_value());
+
+        const std::vector<SceneNode> placed{graph.add_transform(turn, crate)};
+        const pt::TopLevelBvh boundary = pt::build_levels(pt::plan_levels(placed), nullptr, settings);
+        REQUIRE(boundary.topology().root_leaf().has_value());
+        REQUIRE(boundary.bottom_levels()[0].is_single_leaf());
     }
 }
 

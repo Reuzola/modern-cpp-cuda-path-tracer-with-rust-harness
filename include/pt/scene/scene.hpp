@@ -102,7 +102,8 @@ public:
     // Where every staged object will be placed, without building anything: the plan build_bvh() builds.
     [[nodiscard]] LevelPlan plan() const;
 
-    // Builds the world and the media from everything staged, every tree with settings and queried with isa's kernels.
+    // Builds the world and the media from everything staged: the world's trees with settings, the media's
+    // boundaries with what boundary_build_settings() makes of them, all queried with isa's kernels.
     // Once only: anything staged afterwards would join nothing.
     void build_bvh(const BvhBuildSettings& settings = {}, Isa isa = best_isa());
 
@@ -116,7 +117,7 @@ public:
     [[nodiscard]] const BvhStats& bvh_stats() const noexcept { return bvh_stats_; }
     [[nodiscard]] BvhStats& bvh_stats() noexcept { return bvh_stats_; }
 
-    // What build_bvh() built every tree with; the defaults until it has run.
+    // What build_bvh() was given, and built the world with; the defaults until it has run.
     [[nodiscard]] const BvhBuildSettings& bvh_settings() const noexcept { return bvh_settings_; }
 
     [[nodiscard]] const MaterialStore& materials() const noexcept { return materials_; }

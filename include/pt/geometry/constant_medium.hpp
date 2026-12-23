@@ -1,4 +1,5 @@
 #pragma once
+#include "pt/geometry/bvh.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/materials/material_ref.hpp"
 #include "pt/math/aabb.hpp"
@@ -41,5 +42,10 @@ private:
     // enters otherwise; nothing when the volume is not ahead of it.
     [[nodiscard]] std::optional<Interval> inside(const Ray& r) const noexcept;
 };
+
+// The settings a medium's boundary is built with, given the world's: a node visit at twice the price. The world's
+// prices are for one closest-hit walk. A line that crosses a boundary walks its tree two or three times, ahead and
+// behind, unless the tree is one leaf, which is scanned once; the price is what keeps a box in that leaf.
+[[nodiscard]] BvhBuildSettings boundary_build_settings(const BvhBuildSettings& world) noexcept;
 
 } // namespace pt
