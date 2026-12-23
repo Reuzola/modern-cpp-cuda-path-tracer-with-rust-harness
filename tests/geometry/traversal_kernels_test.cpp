@@ -1,3 +1,4 @@
+#include "pt/geometry/closest_hit.hpp"
 #include "pt/geometry/mesh.hpp"
 #include "pt/geometry/quad.hpp"
 #include "pt/geometry/scene_graph.hpp"
@@ -149,14 +150,11 @@ TEST_CASE("a world walks with the kernels it was built for", "[geometry][isa]") 
     }
 }
 
-TEST_CASE("every instruction set answers a query with the same bits", "[geometry][isa]") {
-    if (pt::best_isa() == Isa::baseline) SKIP("this CPU runs the baseline kernels only");
-
-    const Scene reference = make_scene(Isa::baseline);
+TEST_CASE("every instruction set answers a query with the scalar reference's bits", "[geometry][isa]") {
     const std::vector<Query> queries = make_queries();
 
     for (const Isa isa : pt::all_isas) {
-        if (isa == Isa::baseline || !pt::cpu_supports(isa)) continue;
+        if (!pt::cpu_supports(isa)) continue;
         CAPTURE(pt::isa_name(isa));
 
         const Scene scene = make_scene(isa);
@@ -170,7 +168,7 @@ TEST_CASE("every instruction set answers a query with the same bits", "[geometry
             // Both start from the same report, so a miss that wrote anything shows up as a difference.
             SurfaceHit expected;
             SurfaceHit actual;
-            const bool expected_hit = reference.world().intersect(ray, ray_t, expected);
+            const bool expected_hit = pt::closest_hit<pt::ScalarKernels>(scene.world(), ray, ray_t, expected);
             const bool actual_hit = scene.world().intersect(ray, ray_t, actual);
 
             CAPTURE(i);

@@ -1,11 +1,16 @@
 #if defined(__x86_64__)
-
 #include "pt/geometry/closest_hit.hpp"
+#include "pt/geometry/node_kernels.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/geometry/traversal_kernels.hpp"
+#include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
+#include "pt/math/scalar.hpp"
+#include "pt/math/vec3.hpp"
 #include "pt/util/isa.hpp"
+#include <array>
+#include <cstdint>
 
 namespace pt {
 
@@ -18,7 +23,25 @@ namespace pt {
 
 namespace {
 
-struct Avx2Kernels : ScalarKernels {};
+// The shared node test, compiled here. A template from a header is not covered by the pragma: it turns into AVX2 only
+// where it is inlined into a function that is, which a build without optimization never does. This class is defined
+// inside the region, so it is AVX2 at every optimization level.
+class Avx2ChildTest {
+public:
+    Avx2ChildTest(const Point3& origin, const Vec3& inv_dir) noexcept : test_(origin, inv_dir) {}
+
+    [[nodiscard]] std::uint32_t operator()(const WideBvhNode<bvh_width>& node, const Interval& ray_t,
+                                           std::array<Float, bvh_width>& t_enter) const noexcept {
+        return test_(node, ray_t, t_enter);
+    }
+
+private:
+    VectorChildTest<bvh_width> test_;
+};
+
+struct Avx2Kernels : ScalarKernels {
+    using ChildTest = Avx2ChildTest;
+};
 
 bool closest_hit_avx2(const TopLevelBvh& world, const Ray& r, const Interval& ray_t, SurfaceHit& out) noexcept {
     return closest_hit<Avx2Kernels>(world, r, ray_t, out);

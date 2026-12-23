@@ -15,8 +15,8 @@
 #include <optional>
 #include <type_traits>
 
-// The closest-hit query as source to be compiled once per instruction set. Only the files that define a set of
-// traversal kernels should need this header; everyone else asks the world.
+// The closest-hit query as source to be compiled once per instruction set. Only the files that define a set of traversal
+// kernels, and the tests that hold them to the scalar reference, should need this header; everyone else asks the world.
 
 namespace pt {
 

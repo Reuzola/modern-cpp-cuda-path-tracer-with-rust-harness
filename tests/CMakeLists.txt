@@ -18,6 +18,7 @@ add_executable(pathtracer_tests
   math/onb_test.cpp
   math/robust_test.cpp
   math/sampler_test.cpp
+  math/simd_test.cpp
   math/transform_test.cpp
   math/vec3_test.cpp
 
@@ -30,6 +31,7 @@ add_executable(pathtracer_tests
   geometry/media_test.cpp
   geometry/mesh_bvh_test.cpp
   geometry/mesh_test.cpp
+  geometry/node_kernels_test.cpp
   geometry/primitive_bvh_test.cpp
   geometry/primitive_store_test.cpp
   geometry/quad_test.cpp

@@ -15,6 +15,9 @@ class Aabb {
 public:
     Interval x, y, z;
 
+    // How far every slab test widens the distance at which a ray leaves a box; intersect() says why.
+    static constexpr Float exit_widening = 1.0_f + 2.0_f * gamma(3);
+
     constexpr Aabb() noexcept = default;
     constexpr Aabb(const Interval& x_range, const Interval& y_range, const Interval& z_range) noexcept
         : x(x_range), y(y_range), z(z_range) { pad_to_minimums(); }
@@ -57,8 +60,6 @@ public:
     // (clamped to `ray_t.min` if starting inside) for BVH sorting, or nullopt on miss.
     // Conservative by design: edge cases may yield false accepts, never false rejects.
     [[nodiscard]] constexpr std::optional<Float> intersect(const Point3& origin, const Vec3& inv_dir, Interval ray_t) const noexcept {
-        constexpr Float far_scale = 1.0_f + 2.0_f * gamma(3);
-
         for (int axis = 0; axis < 3; axis++) {
             const Interval& ax = axis_interval(axis);
             const Float inv = inv_dir[axis];
@@ -83,7 +84,7 @@ public:
             // bound covers the error on both ends (PBRT 6.8.2, Ize 2013). Only ahead of the
             // origin: scaling a negative t_far moves it away from zero and narrows the box,
             // so no query reaches behind its origin; bvh_closest_hit asserts it.
-            t_far *= far_scale;
+            t_far *= exit_widening;
             if (t_near > ray_t.min) ray_t.min = t_near;
             if (t_far < ray_t.max) ray_t.max = t_far;
 
