@@ -13,6 +13,7 @@
 #include <concepts>
 #include <cstdint>
 #include <optional>
+#include <type_traits>
 
 // The closest-hit query as source to be compiled once per instruction set. Only the files that define a set of
 // traversal kernels should need this header; everyone else asks the world.
@@ -29,7 +30,7 @@ concept QueryKernels = BvhChildTest<typename K::ChildTest, bvh_width> &&
 
 // The reference every other set must match bit for bit, and the base one derives from to replace a kernel at a time.
 struct ScalarKernels {
-    using ChildTest = ScalarChildTest;
+    using ChildTest = ScalarChildTest<bvh_width>;
 
     [[nodiscard]] static std::optional<Float> closest_in_leaf(const PrimitiveStore& store, BvhLeaf leaf, const Ray& r,
                                                               const Interval& open, PrimitiveHit& hit) noexcept {
@@ -46,7 +47,7 @@ template <QueryKernels Kernels>
     return bvh_closest_hit(tree.topology(), r, ray_t, [&tree, &r, &hit](BvhLeaf leaf, const Interval& open) {
         return Kernels::closest_in_leaf(tree.store(), leaf, r, open, hit);
     },
-    typename Kernels::ChildTest{});
+    std::type_identity<typename Kernels::ChildTest>{});
     // clang-format on
 }
 
@@ -84,7 +85,7 @@ template <QueryKernels Kernels>
 
             return leaf_hit ? std::optional<Float>(closest) : std::nullopt;
         },
-        typename Kernels::ChildTest{});
+        std::type_identity<typename Kernels::ChildTest>{});
 
     return found.has_value();
 }
