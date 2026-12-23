@@ -2,6 +2,7 @@
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/scalar.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/stats.hpp"
 #include <algorithm>
 #include <chrono>
@@ -79,9 +80,31 @@ BuildInfo detect_build() {
     // The type is the source of truth, not the macro that selected it.
     const std::string scalar = std::is_same_v<Float, double> ? "double" : "float";
 
+// Read from what the compiler was allowed to use, not from the preset's name. A build between two levels reports
+// the lower one, the highest it covers in full.
+#if __AVX512F__ && __AVX512BW__ && __AVX512CD__ && __AVX512DQ__ && __AVX512VL__
+    const std::string isa_level = "x86-64-v4";
+#elif __AVX2__ && __BMI__ && __BMI2__ && __F16C__ && __FMA__ && __LZCNT__ && __MOVBE__
+    const std::string isa_level = "x86-64-v3";
+#elif __SSE4_2__ && __POPCNT__
+    const std::string isa_level = "x86-64-v2";
+#elif __x86_64__
+    const std::string isa_level = "x86-64";
+#elif __aarch64__
+    const std::string isa_level = "aarch64";
+#else
+    const std::string isa_level = "unknown";
+#endif
+
     const std::string revision = PT_GIT_REVISION;
 
-    return BuildInfo{.compiler = compiler, .build_type = build_type, .scalar = scalar, .stats_enabled = stats_enabled, .revision = revision};
+    return BuildInfo{
+        .compiler = compiler,
+        .build_type = build_type,
+        .scalar = scalar,
+        .isa_level = isa_level,
+        .stats_enabled = stats_enabled,
+        .revision = revision};
 }
 
 std::optional<std::uint64_t> peak_rss_bytes() noexcept {
@@ -118,6 +141,7 @@ void write_record(const BenchmarkRecord& record, std::ostream& out) {
         {"compiler", record.build.compiler},
         {"build_type", record.build.build_type},
         {"scalar", record.build.scalar},
+        {"isa_level", record.build.isa_level},
         {"stats_enabled", record.build.stats_enabled},
         {"revision", record.build.revision},
     };
@@ -130,7 +154,10 @@ void write_record(const BenchmarkRecord& record, std::ostream& out) {
         {"seed", record.seed},
     };
 
-    j["runtime"] = {{"threads", record.threads}};
+    j["runtime"] = {
+        {"threads", record.threads},
+        {"isa", isa_name(record.isa)},
+    };
 
     // min() has no answer for an empty range; null says "not measured" instead.
     const std::optional<double> fastest =

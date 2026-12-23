@@ -1,7 +1,7 @@
 //! Pairs two benchmark runs scene by scene and refuses the ones that cannot be compared.
 use crate::{
-    benchmark::{Record, load_records},
-    delta::{Comparison, scene_deltas},
+    benchmark::{load_records, Record},
+    delta::{scene_deltas, Comparison},
     error::ToolError,
 };
 use std::{collections::BTreeMap, path::Path};
@@ -153,6 +153,13 @@ fn check_record_pair(
         violations.push(format!(
             "{scene}: build_type differs (baseline {}, current {})",
             b.build.build_type, c.build.build_type
+        ));
+    }
+
+    if b.build.isa_level != c.build.isa_level {
+        violations.push(format!(
+            "{scene}: isa_level differs (baseline {}, current {})",
+            b.build.isa_level, c.build.isa_level
         ));
     }
 
@@ -625,6 +632,64 @@ mod tests {
         let details = refusal_in(&baseline, &current, Comparability::SameMachine);
 
         assert!(details.contains("cpu_model differs"), "{details}");
+    }
+
+    // Compiling the whole binary for a wider instruction set changes the arithmetic as well as the
+    // speed: from x86-64-v3 up the compiler may fuse a multiply with an add, which moves the counters.
+    // Refused in both modes, since neither pass describes the same work any more.
+    #[test]
+    fn a_different_isa_level_is_refused_for_both_passes() {
+        let native =
+            |json: &str| json.replace(r#""isa_level":"x86-64""#, r#""isa_level":"x86-64-v4""#);
+
+        for (json, mode) in [
+            (TIMING_RECORD, Comparability::SameMachine),
+            (STATS_RECORD, Comparability::CountersOnly),
+        ] {
+            let baseline_records = [record(json)];
+            let current_records = [record(&native(json))];
+            let baseline = run(&baseline_records);
+            let current = run(&current_records);
+
+            let details = refusal_in(&baseline, &current, mode);
+
+            assert!(details.contains("isa_level differs"), "{details}");
+            assert!(details.contains("current x86-64-v4"), "{details}");
+            assert_eq!(details.lines().count(), 1, "{details}");
+        }
+    }
+
+    // One binary walked with two sets of kernels is an A/B run, like two build settings. For the
+    // counters it is more: every set has to count the same, so a baseline taken on one set gates a
+    // run taken on another.
+    #[test]
+    fn different_traversal_kernels_are_not_a_violation() {
+        let avx2 = |json: &str| {
+            let changed = json.replace(r#""isa":"baseline""#, r#""isa":"avx2""#);
+            assert_ne!(changed, json, "the fixture must name the kernels it ran on");
+            changed
+        };
+
+        for (json, mode) in [
+            (TIMING_RECORD, Comparability::SameMachine),
+            (STATS_RECORD, Comparability::CountersOnly),
+        ] {
+            let baseline_records = [record(json)];
+            let current_records = [record(&avx2(json))];
+            let baseline = run(&baseline_records);
+            let current = run(&current_records);
+
+            let pairs = pair_runs(
+                &baseline,
+                &current,
+                mode,
+                Path::new("baseline.ndjson"),
+                Path::new("current.ndjson"),
+            )
+            .unwrap_or_else(|err| panic!("{mode:?}: {err}"));
+
+            assert_eq!(pairs.len(), 1, "{mode:?}");
+        }
     }
 
     // The counters are merged across threads into a total that does not depend

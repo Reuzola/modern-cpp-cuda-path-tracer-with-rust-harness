@@ -115,7 +115,8 @@ these differ:
 - The manifest row: resolution or sample count.
 - The scene file: geometry, materials, seed or maximum depth.
 - The build preset. `release-native` enables FMA contraction; `release-stats`
-  carries the counters.
+  carries the counters. The record names the instruction set level the binary
+  was compiled for, so the tool refuses the first by itself.
 - The scalar type.
 - The thread count — for timing only.
 - The intersection arithmetic, which moves the counters, not just the timings.
@@ -178,8 +179,10 @@ ISA has no FMA, nothing relaxes floating point, and both hosts run the same
 Clang and libm. The CPU model is therefore left out of this comparison, and
 only this one. The thread count is left out of every counter comparison; since
 the baseline is single-threaded and the runner uses all its cores, each run
-also checks that independence. Everything else has to match, and a record
-carrying a timing is refused.
+also checks that independence. The traversal kernels are left out for the same
+reason: the baseline was recorded on the `baseline` set and the runner picks
+`avx2`, so a pass also shows that both do the same work. Everything else has
+to match, and a record carrying a timing is refused.
 
 Two figures carry the verdict: hit tests per ray query and ray queries, which
 together pin the absolute work. The gate is deliberately blind to speed — a
@@ -195,7 +198,7 @@ green:
 
 ```bash
 cmake --preset release-stats && cmake --build --preset release-stats
-scripts/run-benchmarks.sh --stats-only benchmarks/counter-baseline.ndjson
+scripts/run-benchmarks.sh --stats-only benchmarks/counter-baseline.ndjson -- --isa baseline
 ```
 
 ## Baseline

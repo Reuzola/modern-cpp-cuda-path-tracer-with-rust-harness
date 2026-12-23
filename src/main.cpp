@@ -150,6 +150,7 @@ namespace {
         .samples_per_pixel = renderer.samples_per_pixel(),
         .max_depth = scene.render.max_depth,
         .seed = scene.render.seed,
+        .isa = scene.world().isa(),
         .threads = renderer.thread_count(),
         .render_seconds = std::move(render_seconds),
         .peak_rss_bytes = peak_rss,

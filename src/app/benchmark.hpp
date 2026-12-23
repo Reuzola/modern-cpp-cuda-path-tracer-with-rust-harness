@@ -1,6 +1,7 @@
 #pragma once
 #include "pt/geometry/bvh.hpp"
 #include "pt/math/scalar.hpp"
+#include "pt/util/isa.hpp"
 #include "pt/util/stats.hpp"
 #include <cstdint>
 #include <iosfwd>
@@ -11,7 +12,7 @@
 namespace pt {
 
 // Bumped on any change to the record's shape or to the meaning of a field.
-inline constexpr int benchmark_schema_version = 4;
+inline constexpr int benchmark_schema_version = 5;
 
 struct HostInfo {
     std::string cpu_model;
@@ -22,7 +23,8 @@ struct HostInfo {
 struct BuildInfo {
     std::string compiler;
     std::string build_type;
-    std::string scalar; // "double" or "float"
+    std::string scalar;    // "double" or "float"
+    std::string isa_level; // Highest level the whole binary was compiled for: "x86-64" to "x86-64-v4", or "aarch64"
     bool stats_enabled{};
     std::string revision; // Short commit hash from CMake configure time. Blind to uncommitted edits.
 };
@@ -42,6 +44,7 @@ struct BenchmarkRecord {
     int samples_per_pixel{};
     int max_depth{};
     std::uint64_t seed{};
+    Isa isa{Isa::baseline}; // The traversal kernels that ran, as the world reports them
     int threads{1};
     std::vector<double> render_seconds;
     std::optional<std::uint64_t> peak_rss_bytes;

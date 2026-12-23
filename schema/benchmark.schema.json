@@ -20,7 +20,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": 4,
+      "const": 5,
       "description": "Bumped on any change to the record's shape or to the meaning of a field, additive or not. A consumer requires an exact match rather than tolerating unknown or missing fields."
     },
     "scene": {
@@ -58,7 +58,7 @@
     "build": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["compiler", "build_type", "scalar", "stats_enabled"],
+      "required": ["compiler", "build_type", "scalar", "isa_level", "stats_enabled"],
       "properties": {
         "compiler": {
           "type": "string",
@@ -73,6 +73,10 @@
         "scalar": {
           "enum": ["double", "float"],
           "description": "The engine's Float type. A different scalar type changes both speed and results."
+        },
+        "isa_level": {
+          "enum": ["x86-64", "x86-64-v2", "x86-64-v3", "x86-64-v4", "aarch64", "unknown"],
+          "description": "The highest instruction set level the whole binary was compiled for. From x86-64-v3 up the compiler may fuse a multiply with an add, which changes results as well as speed, so two levels are never comparable."
         },
         "stats_enabled": {
           "type": "boolean",

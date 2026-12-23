@@ -225,9 +225,11 @@ scene-tool bench-compare baseline.ndjson current.ndjson
 
 Both files are NDJSON as written by `--bench`, and both must describe the same
 workload: the same scenes, the same resolution, sample count, depth and seed,
-on the same machine, from the same scalar type and build type, and — for the
-timing pass — on the same thread count. The counter pass is exempt from that
-last rule, because its totals do not depend on how many threads produced them.
+on the same machine, from the same scalar type, build type and instruction set
+level, and — for the timing pass — on the same thread count. The counter pass
+is exempt from that last rule, because its totals do not depend on how many
+threads produced them. The traversal kernels may differ in either pass:
+measuring one `--isa` against another is what the comparison is for.
 Anything else makes the two runs incomparable, and the tool refuses the whole
 comparison rather than reporting a difference it cannot attribute. The revision
 is the one field expected to differ.

@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::path::Path;
 
 // Must match the record's schema_version exactly; an additive change bumps it too.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,6 +36,8 @@ pub struct Build {
     pub compiler: String,
     pub build_type: String,
     pub scalar: String,
+    /// The highest instruction set level the whole binary was compiled for.
+    pub isa_level: String,
     pub stats_enabled: bool,
     pub revision: Option<String>,
 }
@@ -43,6 +45,9 @@ pub struct Build {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runtime {
+    /// The traversal kernels that ran. Like the BVH settings, a difference
+    /// is what an A/B run measures, never a reason to refuse the pair.
+    pub isa: String,
     pub threads: u32,
 }
 
@@ -228,6 +233,8 @@ mod tests {
         assert_eq!(record.host.arch, "x86_64");
         assert_eq!(record.build.scalar, "double");
         assert_eq!(record.build.revision.as_deref(), Some("e28bfde4412b"));
+        assert_eq!(record.build.isa_level, "x86-64");
+        assert_eq!(record.runtime.isa, "baseline");
         assert_eq!(record.runtime.threads, 1);
         assert_eq!(record.render.samples_per_pixel, 16);
         assert_eq!(record.timing.runs, 3);
@@ -288,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_newer_schema_version_is_rejected_with_its_line() {
-        let newer = TIMING_RECORD.replace(r#""schema_version":4"#, r#""schema_version":5"#);
+        let newer = TIMING_RECORD.replace(r#""schema_version":5"#, r#""schema_version":6"#);
         let file = format!("{TIMING_RECORD}\n{newer}\n");
 
         let err = load(&file).expect_err("a version this tool does not know cannot be read");
@@ -303,7 +310,7 @@ mod tests {
             panic!("{err}")
         };
         assert_eq!(line, 2);
-        assert_eq!(found, 5);
+        assert_eq!(found, 6);
         assert_eq!(expected, SCHEMA_VERSION);
     }
 
@@ -312,8 +319,8 @@ mod tests {
     #[test]
     fn a_newer_version_is_reported_before_its_unknown_fields_are() {
         let newer = TIMING_RECORD.replace(
-            r#""schema_version":4"#,
-            r#""schema_version":5,"cache_misses":17"#,
+            r#""schema_version":5"#,
+            r#""schema_version":6,"cache_misses":17"#,
         );
 
         let err = load(&newer).expect_err("the version is checked before the shape");
@@ -329,8 +336,8 @@ mod tests {
     #[test]
     fn an_unknown_field_at_the_current_version_is_an_error() {
         let extended = TIMING_RECORD.replace(
-            r#""schema_version":4"#,
-            r#""schema_version":4,"cache_misses":17"#,
+            r#""schema_version":5"#,
+            r#""schema_version":5,"cache_misses":17"#,
         );
 
         let err = load(&extended).expect_err("an unannounced field cannot be accepted");
