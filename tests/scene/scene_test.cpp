@@ -211,14 +211,15 @@ TEST_CASE("building the world puts every staged object in it", "[scene]") {
     const pt::TextureRef grey = scene.create_texture<SolidColor>(Color(0.5_f, 0.5_f, 0.5_f));
     const MaterialRef material = scene.create_material<Lambertian>(grey);
 
-    for (int i = 0; i < 16; ++i) {
+    // Enough spheres that the root alone cannot hold them at any supported node width.
+    for (int i = 0; i < 256; ++i) {
         const Float z = 5.0_f + static_cast<Float>(i);
         scene.add_object(scene.create_object<Sphere>(Point3(0, 0, z), 0.25_f, material));
     }
 
     scene.build_bvh();
 
-    // The nearest of the sixteen sits at z = 5, so its near surface is 4.75 away.
+    // The nearest sphere sits at z = 5, so its near surface is 4.75 away.
     HitRecord rec;
     REQUIRE(scene.world().hit(forward, visible, rec));
     require_near(rec.t, 4.75_f);
