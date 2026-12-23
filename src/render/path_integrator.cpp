@@ -77,7 +77,11 @@ struct Bounce {
 
 } // namespace
 
-Color PathIntegrator::radiance(Ray ray, Sampler& sampler) const {
+Color PathIntegrator::radiance(const Ray& camera_ray, Sampler& sampler) const {
+    // The path's own ray, built member by member. `Ray ray = camera_ray;` compiles to loads that straddle the stores
+    // the camera has just made, and every sample waits for them to retire.
+    Ray ray(camera_ray.origin(), camera_ray.direction(), camera_ray.time());
+
     // Built front to back: each vertex adds its emission scaled by the product of the bounces
     // before it, so however long the path gets, this is all the state it carries.
     Color throughput(1, 1, 1);

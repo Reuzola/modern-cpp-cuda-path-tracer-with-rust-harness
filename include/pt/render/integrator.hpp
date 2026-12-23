@@ -8,8 +8,9 @@ class Sampler;
 
 class Integrator {
 public:
-    // By value: an integrator walks a path by replacing the ray, segment by segment.
-    [[nodiscard]] virtual Color radiance(Ray ray, Sampler& sampler) const = 0;
+    // By reference: passed by value, the ray would be copied whole for the call, with loads wider than the stores that
+    // have just written it. An integrator that walks a path keeps a ray of its own.
+    [[nodiscard]] virtual Color radiance(const Ray& camera_ray, Sampler& sampler) const = 0;
 
 protected:
     ~Integrator() = default;

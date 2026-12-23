@@ -21,7 +21,7 @@ public:
         assert(max_depth > 0);
     }
 
-    [[nodiscard]] Color radiance(Ray ray, Sampler& sampler) const override;
+    [[nodiscard]] Color radiance(const Ray& camera_ray, Sampler& sampler) const override;
 
     // Set between passes only: render_pass() reads this while tracing.
     void set_max_depth(int depth) noexcept {
