@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/Reuzola/modern-cpp-cuda-path-tracer-with-rust-harness/main/schema/benchmark.schema.json",
   "title": "Path tracer benchmark record",
-  "description": "Threads the render used, the calling thread included. Not the machine's core count.",
+  "description": "One measurement of one scene, as pathtracer --bench writes it: one JSON object per line.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -93,7 +93,7 @@
         "threads": {
           "type": "integer",
           "minimum": 1,
-          "description": "Worker threads the render actually used."
+          "description": "Threads the render used, the calling one included. Not the machine's core count."
         }
       }
     },
