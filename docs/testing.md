@@ -114,6 +114,27 @@ synchronisation. The questions differ: a race need not change the output on
 any given run, and an atomic sum of floats, race-free by construction, still
 depends on the order in which the threads arrive.
 
+## Traversal kernels
+
+The binary carries one set of traversal kernels per instruction set and picks
+one when a scene is built. Which one ran must not show in the result: every set
+performs the same operations in the same order, only on wider registers.
+
+`tests/geometry/traversal_kernels_test.cpp` compares the sets query by query,
+bit for bit, over a world holding every kind of primitive on both levels. The
+rays include those with zero components, where a slab test meets a NaN and the
+answer depends on how an instruction orders it. On a CPU with only the baseline
+set the case is skipped.
+
+`scripts/check-isa.sh` asserts the same from outside, on the shipped binary and
+every scene. It then runs that binary on an emulated CPU without AVX. That part
+has no counterpart in the suite: a wider instruction that leaked into shared
+code runs without complaint on every machine that has it.
+
+The guarantee holds on one machine. Between two CPU generations the C library
+may pick another `sin` or `cos`, whose last bit can differ, whatever the
+kernels do.
+
 ## Progressive sessions
 
 The interactive viewer does not drive the renderer itself. A render session
@@ -184,15 +205,16 @@ Every push to `main` runs five independent jobs:
   artefact. `dev` is not used because the viewer's translation units are absent
   from it and would go unanalysed;
 - a regression job that validates every scene file, checks that the renderer
-  produces byte-identical images on one thread and on several, and compares a
-  full render of the golden set against the references, uploading the
-  difference images when it fails;
+  produces byte-identical images on one thread and on several and with every
+  set of traversal kernels, runs it on an emulated CPU without AVX, and
+  compares a full render of the golden set against the references, uploading
+  the difference images when it fails;
 - a performance job that runs the C++ suite in the instrumented `release-stats`
   build, then measures the BVH traversal counters over the benchmark set on
   every core and compares them against a baseline recorded on one thread. It
   gates on counters rather than on time, because a shared runner's wall clock
-  measures its neighbours as much as this renderer; and since the totals do not
-  depend on the thread count, a pass also confirms that they do not. The method
-  and the policy are in [benchmarks.md](benchmarks.md).
+  depend on the thread count or on the traversal kernels, a pass also confirms
+  that they do not. The method and the policy are in
+  [benchmarks.md](benchmarks.md).
 
 See [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).

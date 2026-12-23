@@ -233,6 +233,19 @@ jobs:
       - name: Check determinism
         run: scripts/check-determinism.sh
 
+      # Every runner has AVX2, so without an emulated CPU nothing here would
+      # notice a binary that can no longer start without it.
+      - name: Install the CPU emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+
+      # Ahead of the golden sweep for the same reason as determinism: the sweep
+      # renders on one set of kernels and compares with a tolerance, so it
+      # cannot tell which set a difference came from.
+      - name: Check the traversal kernels
+        run: scripts/check-isa.sh
+
       # Renders into a scratch path and compares every reference against its
       # own tolerance. --no-build because the two build steps above already
       # produced exactly what the script would have built, with the caching
@@ -301,9 +314,10 @@ jobs:
       # --threshold 0: the counters are deterministic and were measured to
       # reproduce bit for bit on this runner, so any movement at all is either
       # a change in the work or a change in the arithmetic. The baseline was
-      # taken on one thread and this run uses every core, so a pass also shows
-      # the totals do not depend on the thread count. Exit 1 is a regression,
-      # exit 2 means the two runs describe different workloads.
+      # taken on one thread with the baseline kernels and this run uses every
+      # core and the AVX2 ones, so a pass also shows the totals depend on
+      # neither. Exit 1 is a regression, exit 2 means the two runs describe
+      # different workloads.
       - name: Compare against the recorded counters
         run: |
           tools/scene-tool/target/debug/scene-tool bench-compare \
