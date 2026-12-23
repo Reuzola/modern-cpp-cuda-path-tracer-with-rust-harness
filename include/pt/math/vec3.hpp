@@ -124,6 +124,10 @@ using Point3 = Vec3;
 
 // Contract guards: these fail the build if a member below silently loses constexpr.
 static_assert(std::is_trivially_copyable_v<Vec3>);
+
+// No fourth lane for alignment: measured, it saved instructions but no time, because every ray, hit and instance
+// grows with it. Data meant for vector registers is laid out one array per component instead.
+static_assert(sizeof(Vec3) == sizeof(Float) * 3);
 static_assert(Vec3{}.length_squared() == 0.0_f);
 static_assert((2.0_f * Vec3(1, 2, 3) + Vec3(0, 0, 2)).z() == 8.0_f);
 static_assert(dot(Vec3(1, 2, 3), Vec3(4, 5, 6)) == 32.0_f);
