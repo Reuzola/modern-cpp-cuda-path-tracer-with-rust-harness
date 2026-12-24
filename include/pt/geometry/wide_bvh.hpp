@@ -1,9 +1,9 @@
 #pragma once
+#include "pt/geometry/box_packet.hpp"
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/math/aabb.hpp"
-#include "pt/math/constants.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/ray.hpp"
 #include "pt/math/scalar.hpp"
@@ -27,7 +27,7 @@ namespace pt {
 // Widths a wide tree is built for: 2 is the binary tree with its leaves folded
 // into their parents, 4 and 8 the float lanes of 128- and 256-bit vector registers.
 template <std::size_t Width>
-concept BvhWidth = Width == 2 || Width == 4 || Width == 8;
+concept BvhWidth = PacketWidth<Width>;
 
 #ifndef PT_BVH_WIDTH
 #error "PT_BVH_WIDTH comes from the build: CMake defines it on pathtracer_core"
@@ -98,14 +98,6 @@ inline constexpr std::size_t wide_node_slot_bytes = Width * (6 * sizeof(Float) +
 // n rounded up to a whole number of a.
 [[nodiscard]] constexpr std::size_t round_up(std::size_t n, std::size_t a) noexcept { return (n + a - 1) / a * a; }
 
-// Every entry of all three axes set to value: the bounds of a node whose slots are all empty.
-template <std::size_t Width>
-[[nodiscard]] constexpr std::array<std::array<Float, Width>, 3> filled_slabs(Float value) noexcept {
-    std::array<Float, Width> row{};
-    row.fill(value);
-    return {row, row, row};
-}
-
 // Every slot of a node empty: what a node holds until the collapse fills it.
 template <std::size_t Width>
 [[nodiscard]] constexpr std::array<BvhChild, Width> empty_children() noexcept {
@@ -128,29 +120,18 @@ static_assert(std::is_trivially_default_constructible_v<WideTraversalEntry>);
 // line - spans three lines, and every visit pays for the third.
 inline constexpr std::size_t wide_node_alignment = constructive_interference_size;
 
-// One node of a wide BVH: up to Width children, each a box and a reference. Bounds are stored per axis and per
-// side, one entry per child, so one vector load reads the same bound of every child. Leaves live in their parent's
-// slots and have no node of their own. Valid slots come first; the rest hold the empty box, which the slab test of a
-// finite ray never accepts - (+inf - o) and (-inf - o) are infinite, never the 0 that turns 0 * inf into NaN. A
-// traversal may therefore test every slot without reading its reference, but must check that a slot it enters holds
+// One node of a wide BVH: up to Width children, each a box and a reference. Valid slots come first; the rest are empty.
+// A traversal may therefore test every slot without reading its reference, but must check that a slot it enters holds
 // something: a non-finite ray is let into empty ones. Aligned so a node spans as few cache lines as its size allows;
 // a std::vector of them is aligned with it.
 template <std::size_t Width>
     requires BvhWidth<Width>
 struct alignas(wide_node_alignment) WideBvhNode {
-    std::array<std::array<Float, Width>, 3> lower = detail::filled_slabs<Width>(+infinity);
-    std::array<std::array<Float, Width>, 3> upper = detail::filled_slabs<Width>(-infinity);
+    BoxPacket<Width> boxes;
     std::array<BvhChild, Width> children = detail::empty_children<Width>();
 
-    // One slot's box. Assigned interval by interval: Aabb's interval constructor
-    // pads, and a stored box is already padded, so padding it again would move it.
     [[nodiscard]] constexpr Aabb child_bounds(std::size_t slot) const noexcept {
-        assert(slot < Width);
-        Aabb box;
-        box.x = Interval(lower[0][slot], upper[0][slot]);
-        box.y = Interval(lower[1][slot], upper[1][slot]);
-        box.z = Interval(lower[2][slot], upper[2][slot]);
-        return box;
+        return boxes.box(slot);
     }
 
     // Fills one slot, in order: slot k is written only after slot k - 1.
@@ -158,10 +139,7 @@ struct alignas(wide_node_alignment) WideBvhNode {
         assert(slot < Width);
         assert(slot == 0 || !children[slot - 1].is_empty());
 
-        for (std::size_t axis = 0; axis < 3; ++axis) {
-            lower[axis][slot] = bounds.axis_interval(static_cast<int>(axis)).min;
-            upper[axis][slot] = bounds.axis_interval(static_cast<int>(axis)).max;
-        }
+        boxes.set(slot, bounds);
         children[slot] = child;
     }
 
@@ -223,43 +201,6 @@ template <typename F>
 concept BvhLeafTest = std::invocable<F&, const BvhLeaf&, const Interval&> &&
                       std::same_as<std::invoke_result_t<F&, const BvhLeaf&, const Interval&>, std::optional<Float>>;
 
-// A node test: built once per query from the ray's origin and reciprocal direction, then asked at every node entered,
-// so an implementation can prepare the ray once. Bit k of the answer is set when slot k's box is hit, and t_enter[k]
-// then holds the distance the ray enters it at; entries of slots missed are unspecified. Every implementation agrees
-// with Aabb::intersect on every slot, to the bit, NaN cases included. Empty slots are tested like the rest: a finite
-// ray rejects their empty box, a non-finite one may not. The one step of the traversal an instruction set may
-// replace; the order of visits, the stack and the empty-slot check stay shared.
-template <typename T, std::size_t Width>
-concept BoxPacketTest = std::constructible_from<T, const Point3&, const Vec3&> &&
-                        requires(const T& test, const WideBvhNode<Width>& node, const Interval& ray_t, std::array<Float, Width>& t_enter) {
-                            { test(node, ray_t, t_enter) } noexcept -> std::same_as<std::uint32_t>;
-                        };
-
-// The reference every other node test is held to: each slot asks Aabb::intersect itself.
-template <std::size_t Width>
-    requires BvhWidth<Width>
-class ScalarBoxTest {
-public:
-    ScalarBoxTest(const Point3& origin, const Vec3& inv_dir) noexcept : origin_(origin), inv_dir_(inv_dir) {}
-
-    [[nodiscard]] std::uint32_t operator()(const WideBvhNode<Width>& node, const Interval& ray_t, std::array<Float, Width>& t_enter) const noexcept {
-        std::uint32_t hits = 0;
-        for (std::size_t slot = 0; slot < Width; ++slot) {
-            const std::optional<Float> t = node.child_bounds(slot).intersect(origin_, inv_dir_, ray_t);
-            if (t) {
-                t_enter[slot] = *t;
-                hits |= std::uint32_t{1} << slot;
-            }
-        }
-        return hits;
-    }
-
-private:
-    // By value: a node test never depends on the lifetime of what it was built from.
-    Point3 origin_;
-    Vec3 inv_dir_;
-};
-
 // Iterative, distance-ordered traversal of a wide tree. Every slot of a node is tested in one step; the nearest child
 // hit is entered directly and the rest are deferred with their entry distances, nearest on top, so a hit found first
 // can reject them later with a single comparison. Leaves are entered like nodes but read no node: they live in their
@@ -310,7 +251,7 @@ template <std::size_t Width, BvhLeafTest LeafTest, BoxPacketTest<Width> BoxTest 
             count_node_tests(Width); // Every slot is tested, empty ones included: that is the work this step does
 
             std::array<Float, Width> t_enter; // NOLINT(cppcoreguidelines-pro-type-member-init): only slots hit are read
-            const std::uint32_t hits = box_test(node, Interval(ray_t.min, closest), t_enter);
+            const std::uint32_t hits = box_test(node.boxes, Interval(ray_t.min, closest), t_enter);
             if (hits != 0) {
                 std::array<std::uint32_t, Width> order; // NOLINT(cppcoreguidelines-pro-type-member-init): only the first count are read
                 std::size_t count = 0;

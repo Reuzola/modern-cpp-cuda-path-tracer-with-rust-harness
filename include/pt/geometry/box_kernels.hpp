@@ -1,5 +1,5 @@
 #pragma once
-#include "pt/geometry/wide_bvh.hpp"
+#include "pt/geometry/box_packet.hpp"
 #include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/scalar.hpp"
@@ -12,10 +12,10 @@
 
 namespace pt {
 
-// Aabb::intersect over every slot of a node at once, without a branch. One source for every instruction set: always
+// Aabb::intersect over every slot of a packet at once, without a branch. One source for every instruction set: always
 // inlined, so it is compiled for whatever its caller is - two 128-bit halves or one 256-bit register at width 8.
 template <std::size_t Width>
-    requires BvhWidth<Width>
+    requires PacketWidth<Width>
 class VectorBoxTest {
 public:
     [[gnu::always_inline]] VectorBoxTest(const Point3& origin, const Vec3& inv_dir) noexcept
@@ -23,7 +23,7 @@ public:
           inv_dir_{inv_dir.x(), inv_dir.y(), inv_dir.z()},
           reversed_{inv_dir.x() < 0, inv_dir.y() < 0, inv_dir.z() < 0} {}
 
-    [[nodiscard]] [[gnu::always_inline]] std::uint32_t operator()(const WideBvhNode<Width>& node, const Interval& ray_t,
+    [[nodiscard]] [[gnu::always_inline]] std::uint32_t operator()(const BoxPacket<Width>& boxes, const Interval& ray_t,
                                                                   std::array<Float, Width>& t_enter) const noexcept {
         FloatLanes<Width> enter = ray_t.min;
         FloatLanes<Width> exit = ray_t.max;
@@ -31,11 +31,11 @@ public:
             FloatLanes<Width> near{};
             FloatLanes<Width> far{};
             if (reversed_[axis]) {
-                std::memcpy(&near, node.upper[axis].data(), sizeof(near));
-                std::memcpy(&far, node.lower[axis].data(), sizeof(far));
+                std::memcpy(&near, boxes.upper[axis].data(), sizeof(near));
+                std::memcpy(&far, boxes.lower[axis].data(), sizeof(far));
             } else {
-                std::memcpy(&near, node.lower[axis].data(), sizeof(near));
-                std::memcpy(&far, node.upper[axis].data(), sizeof(far));
+                std::memcpy(&near, boxes.lower[axis].data(), sizeof(near));
+                std::memcpy(&far, boxes.upper[axis].data(), sizeof(far));
             }
 
             const FloatLanes<Width> t_near = (near - origin_[axis]) * inv_dir_[axis];
@@ -58,7 +58,5 @@ private:
     // reference swaps on `inv < 0`, which a negative zero and a NaN both fail.
     std::array<bool, 3> reversed_;
 };
-
-static_assert(BoxPacketTest<VectorBoxTest<bvh_width>, bvh_width>);
 
 } // namespace pt

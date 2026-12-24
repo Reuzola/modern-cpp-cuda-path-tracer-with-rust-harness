@@ -1,5 +1,6 @@
 #if defined(__x86_64__)
 #include "pt/geometry/box_kernels.hpp"
+#include "pt/geometry/box_packet.hpp"
 #include "pt/geometry/closest_hit.hpp"
 #include "pt/geometry/top_level_bvh.hpp"
 #include "pt/geometry/traversal_kernels.hpp"
@@ -30,9 +31,9 @@ class Avx2BoxTest {
 public:
     Avx2BoxTest(const Point3& origin, const Vec3& inv_dir) noexcept : test_(origin, inv_dir) {}
 
-    [[nodiscard]] std::uint32_t operator()(const WideBvhNode<bvh_width>& node, const Interval& ray_t,
+    [[nodiscard]] std::uint32_t operator()(const BoxPacket<bvh_width>& boxes, const Interval& ray_t,
                                            std::array<Float, bvh_width>& t_enter) const noexcept {
-        return test_(node, ray_t, t_enter);
+        return test_(boxes, ray_t, t_enter);
     }
 
 private:

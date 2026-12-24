@@ -1,3 +1,4 @@
+#include "pt/geometry/box_packet.hpp"
 #include "pt/geometry/bvh.hpp"
 #include "pt/geometry/bvh_leaf.hpp"
 #include "pt/geometry/bvh_node.hpp"
@@ -350,7 +351,7 @@ TEMPLATE_TEST_CASE("the child kernel answers every slot exactly as its box would
         const Vec3 inv_dir = pt_test::reciprocal(r.direction());
         std::array<Float, width> t_enter{};
         const pt::ScalarBoxTest<width> box_test(r.origin(), inv_dir);
-        const std::uint32_t hits = box_test(node, ray_t, t_enter);
+        const std::uint32_t hits = box_test(node.boxes, ray_t, t_enter);
 
         REQUIRE(hits < (std::uint32_t{1} << width));
         for (std::size_t slot = 0; slot < width; ++slot) {
@@ -390,7 +391,7 @@ TEMPLATE_TEST_CASE("the child kernel answers every slot exactly as its box would
                 const Ray grazing(Point3(face, 0.5_f, -1.0_f), Vec3(zero, 0.0_f, 1.0_f));
                 std::array<Float, width> t_enter{};
                 const pt::ScalarBoxTest<width> box_test(grazing.origin(), pt_test::reciprocal(grazing.direction()));
-                const std::uint32_t hits = box_test(node, visible, t_enter);
+                const std::uint32_t hits = box_test(node.boxes, visible, t_enter);
                 REQUIRE(hits == 1U);
                 require_agrees(node, grazing, visible);
             }

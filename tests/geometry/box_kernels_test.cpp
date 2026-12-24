@@ -1,4 +1,5 @@
 #include "pt/geometry/box_kernels.hpp"
+#include "pt/geometry/box_packet.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
@@ -46,9 +47,9 @@ class Avx2BoxTest {
 public:
     __attribute__((target("avx2"))) Avx2BoxTest(const Point3& origin, const Vec3& inv_dir) noexcept : test_(origin, inv_dir) {}
 
-    [[nodiscard]] __attribute__((target("avx2"))) std::uint32_t operator()(const pt::WideBvhNode<Width>& node, const Interval& ray_t,
+    [[nodiscard]] __attribute__((target("avx2"))) std::uint32_t operator()(const pt::BoxPacket<Width>& boxes, const Interval& ray_t,
                                                                            std::array<Float, Width>& t_enter) const noexcept {
-        return test_(node, ray_t, t_enter);
+        return test_(boxes, ray_t, t_enter);
     }
 
 private:
@@ -67,7 +68,7 @@ template <typename Test, std::size_t Width>
 [[nodiscard]] bool agrees_with_boxes(const pt::WideBvhNode<Width>& node, const Ray& r, const Interval& ray_t) {
     const Vec3 inv_dir = pt_test::reciprocal(r.direction());
     std::array<Float, Width> t_enter{};
-    const std::uint32_t hits = Test(r.origin(), inv_dir)(node, ray_t, t_enter);
+    const std::uint32_t hits = Test(r.origin(), inv_dir)(node.boxes, ray_t, t_enter);
 
     if (hits >= (std::uint32_t{1} << Width)) return false;
     for (std::size_t slot = 0; slot < Width; ++slot) {
