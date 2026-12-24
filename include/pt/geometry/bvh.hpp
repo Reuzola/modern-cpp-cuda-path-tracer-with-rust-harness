@@ -30,14 +30,15 @@ inline constexpr int bvh_max_leaf_size = std::numeric_limits<decltype(BvhLeaf::c
 
 // What testing one primitive of each kind costs, in the units of traversal_cost. An instance's figure is
 // the toll for entering it - moving the ray into its space - and leaves out the tree behind it.
-// The defaults were measured on the benchmark scenes, in four-wide trees with today's scalar kernels, by
-// scripts/sweep-bvh.sh: three quarters of a node visit per primitive test, four per instance entry. Half a visit
-// won on average but lost a mixed scene by more than the noise, and one and a half lost by double digits on three.
-// Faster kernels and another width move these figures, so the sweep is rerun when either changes.
+// The defaults were measured on the benchmark scenes by scripts/sweep-bvh.sh, in eight-wide trees with a vector node
+// test and scalar primitive tests. A quad is the dearest: at one visit a closed room kept its walls in one leaf and
+// rendered a sixth slower. A sphere stays under one visit: at one, overlapping spheres were split for nothing. The
+// triangle's and the instance's prices moved the average by less than half a percent either way. Faster kernels and
+// another width move these figures, so the sweep is rerun when either changes.
 struct PrimitiveCosts {
     Float sphere{0.75_f};
-    Float quad{0.75_f};
-    Float triangle{0.75_f};
+    Float quad{2.0_f};
+    Float triangle{1.0_f};
     Float instance{4.0_f};
 
     [[nodiscard]] constexpr Float of(PrimitiveKind kind) const noexcept {

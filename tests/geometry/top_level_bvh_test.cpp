@@ -407,7 +407,7 @@ void require_same_crossings(const pt::LineCrossings& actual, const pt::LineCross
     return data;
 }
 
-// Twelve triangles kept in one leaf: a traversal step priced far above any test.
+// Everything of one kind kept in one leaf, up to twelve: a traversal step priced far above any test.
 const BvhBuildSettings one_leaf{.traversal_cost = 1000.0_f, .max_leaf_size = 12};
 
 // A ray from around the cube aimed at a point on one of its edges: both triangles that share the edge report
@@ -495,7 +495,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         pt::Arena<Hittable> arena;
         const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
         const std::vector<LevelItem> items(faces.faces.begin(), faces.faces.end());
-        const TopLevelBvh tree(items, {});
+        const TopLevelBvh tree(items, {}, one_leaf);
         REQUIRE(tree.topology().root_leaf().has_value());
         require_crossings_as_queried(tree, 61, false);
     }
@@ -525,7 +525,7 @@ TEST_CASE("a tree that is one leaf reports the crossings its queries find", "[ge
         const pt::BoxFaces faces = pt::box(arena, Point3(-1.0_f, -1.5_f, -0.7_f), Point3(1.3_f, 1.0_f, 0.9_f), pt::MaterialRef{});
         const std::vector<LevelItem> quads(faces.faces.begin(), faces.faces.end());
         std::vector<BottomLevelBvh> bottoms;
-        bottoms.emplace_back(quads);
+        bottoms.emplace_back(quads, one_leaf);
         const std::array<LevelItem, 1> placed{Instance(Transform::rotation_y(30.0_f), 0)};
         const TopLevelBvh tree(placed, std::move(bottoms));
         REQUIRE(tree.topology().root_leaf().has_value());

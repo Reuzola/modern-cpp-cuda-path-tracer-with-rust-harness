@@ -63,15 +63,13 @@ const Interval visible{0.0_f, pt::infinity};
 
 } // namespace
 
-TEST_CASE("a lone box is its six faces in one leaf", "[geometry][box]") {
+TEST_CASE("a lone box is one tree over its six faces", "[geometry][box]") {
     Arena<Hittable> arena;
     pt::BvhStats stats;
     const TopLevelBvh cube = lone_box(box(arena, Point3(-1, -1, -1), Point3(1, 1, 1), pt::MaterialRef{}), &stats);
 
-    // A single leaf holding all six: the faces are tested in a row, as a box always was.
-    const std::optional<pt::BvhLeaf> leaf = cube.topology().root_leaf();
-    REQUIRE(leaf.has_value());
-    REQUIRE(leaf->count == 6);
+    // Every face once, in one tree: whether they share a leaf is a matter of price, tested where prices are.
+    REQUIRE(face_count(cube) == 6);
     REQUIRE(stats.bvh_count == 1);
 
     // The faces are flat, so each one pads its own degenerate axis; the hull is

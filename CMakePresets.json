@@ -13,7 +13,7 @@
         "VCPKG_INSTALLED_DIR": "${sourceDir}/vcpkg_installed",
         "PT_BUILD_VIEWER": "OFF",
         "PT_DOUBLE_PRECISION": "OFF",
-        "PT_BVH_WIDTH": "4"
+        "PT_BVH_WIDTH": "8"
       }
     },
     {
