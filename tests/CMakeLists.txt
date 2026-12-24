@@ -24,6 +24,7 @@ add_executable(pathtracer_tests
 
   core/hit_record_test.cpp
 
+  geometry/box_kernels_test.cpp
   geometry/box_test.cpp
   geometry/bvh_test.cpp
   geometry/constant_medium_test.cpp
@@ -31,7 +32,6 @@ add_executable(pathtracer_tests
   geometry/media_test.cpp
   geometry/mesh_bvh_test.cpp
   geometry/mesh_test.cpp
-  geometry/node_kernels_test.cpp
   geometry/primitive_bvh_test.cpp
   geometry/primitive_store_test.cpp
   geometry/quad_test.cpp

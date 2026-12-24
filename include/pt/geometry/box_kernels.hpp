@@ -16,9 +16,9 @@ namespace pt {
 // inlined, so it is compiled for whatever its caller is - two 128-bit halves or one 256-bit register at width 8.
 template <std::size_t Width>
     requires BvhWidth<Width>
-class VectorChildTest {
+class VectorBoxTest {
 public:
-    [[gnu::always_inline]] VectorChildTest(const Point3& origin, const Vec3& inv_dir) noexcept
+    [[gnu::always_inline]] VectorBoxTest(const Point3& origin, const Vec3& inv_dir) noexcept
         : origin_{origin.x(), origin.y(), origin.z()},
           inv_dir_{inv_dir.x(), inv_dir.y(), inv_dir.z()},
           reversed_{inv_dir.x() < 0, inv_dir.y() < 0, inv_dir.z() < 0} {}
@@ -59,6 +59,6 @@ private:
     std::array<bool, 3> reversed_;
 };
 
-static_assert(BvhChildTest<VectorChildTest<bvh_width>, bvh_width>);
+static_assert(BoxPacketTest<VectorBoxTest<bvh_width>, bvh_width>);
 
 } // namespace pt

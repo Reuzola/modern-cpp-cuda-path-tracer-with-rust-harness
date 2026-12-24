@@ -23,14 +23,14 @@ namespace pt {
 // What one instruction set brings to the query: its node test and its leaf test. Each file that compiles the
 // query names a type of its own, in an unnamed namespace, so no two builds of it can be merged by the linker.
 template <typename K>
-concept QueryKernels = BvhChildTest<typename K::ChildTest, bvh_width> &&
+concept QueryKernels = BoxPacketTest<typename K::BoxTest, bvh_width> &&
                        requires(const PrimitiveStore& store, BvhLeaf leaf, const Ray& r, const Interval& open, PrimitiveHit& hit) {
                            { K::closest_in_leaf(store, leaf, r, open, hit) } noexcept -> std::same_as<std::optional<Float>>;
                        };
 
 // The reference every other set must match bit for bit, and the base one derives from to replace a kernel at a time.
 struct ScalarKernels {
-    using ChildTest = ScalarChildTest<bvh_width>;
+    using BoxTest = ScalarBoxTest<bvh_width>;
 
     [[nodiscard]] static std::optional<Float> closest_in_leaf(const PrimitiveStore& store, BvhLeaf leaf, const Ray& r,
                                                               const Interval& open, PrimitiveHit& hit) noexcept {
@@ -47,7 +47,7 @@ template <QueryKernels Kernels>
     return bvh_closest_hit(tree.topology(), r, ray_t, [&tree, &r, &hit](BvhLeaf leaf, const Interval& open) {
         return Kernels::closest_in_leaf(tree.store(), leaf, r, open, hit);
     },
-    std::type_identity<typename Kernels::ChildTest>{});
+    std::type_identity<typename Kernels::BoxTest>{});
     // clang-format on
 }
 
@@ -85,7 +85,7 @@ template <QueryKernels Kernels>
 
             return leaf_hit ? std::optional<Float>(closest) : std::nullopt;
         },
-        std::type_identity<typename Kernels::ChildTest>{});
+        std::type_identity<typename Kernels::BoxTest>{});
 
     return found.has_value();
 }

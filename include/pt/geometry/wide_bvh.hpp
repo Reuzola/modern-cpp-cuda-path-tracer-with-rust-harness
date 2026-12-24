@@ -230,17 +230,17 @@ concept BvhLeafTest = std::invocable<F&, const BvhLeaf&, const Interval&> &&
 // ray rejects their empty box, a non-finite one may not. The one step of the traversal an instruction set may
 // replace; the order of visits, the stack and the empty-slot check stay shared.
 template <typename T, std::size_t Width>
-concept BvhChildTest = std::constructible_from<T, const Point3&, const Vec3&> &&
-                       requires(const T& test, const WideBvhNode<Width>& node, const Interval& ray_t, std::array<Float, Width>& t_enter) {
-                           { test(node, ray_t, t_enter) } noexcept -> std::same_as<std::uint32_t>;
-                       };
+concept BoxPacketTest = std::constructible_from<T, const Point3&, const Vec3&> &&
+                        requires(const T& test, const WideBvhNode<Width>& node, const Interval& ray_t, std::array<Float, Width>& t_enter) {
+                            { test(node, ray_t, t_enter) } noexcept -> std::same_as<std::uint32_t>;
+                        };
 
 // The reference every other node test is held to: each slot asks Aabb::intersect itself.
 template <std::size_t Width>
     requires BvhWidth<Width>
-class ScalarChildTest {
+class ScalarBoxTest {
 public:
-    ScalarChildTest(const Point3& origin, const Vec3& inv_dir) noexcept : origin_(origin), inv_dir_(inv_dir) {}
+    ScalarBoxTest(const Point3& origin, const Vec3& inv_dir) noexcept : origin_(origin), inv_dir_(inv_dir) {}
 
     [[nodiscard]] std::uint32_t operator()(const WideBvhNode<Width>& node, const Interval& ray_t, std::array<Float, Width>& t_enter) const noexcept {
         std::uint32_t hits = 0;
@@ -265,9 +265,9 @@ private:
 // can reject them later with a single comparison. Leaves are entered like nodes but read no node: they live in their
 // parent's slots. At width 2 it asks the same boxes and the same leaves in the same order as the binary traversal.
 // The node test is named by a tag rather than passed: it is built here, where the reciprocal it needs is computed.
-template <std::size_t Width, BvhLeafTest LeafTest, BvhChildTest<Width> ChildTest = ScalarChildTest<Width>>
+template <std::size_t Width, BvhLeafTest LeafTest, BoxPacketTest<Width> BoxTest = ScalarBoxTest<Width>>
 [[nodiscard]] std::optional<Float> bvh_closest_hit(const WideBvhTopology<Width>& topology, const Ray& r, const Interval& ray_t,
-                                                   LeafTest leaf_test, std::type_identity<ChildTest> = {}) {
+                                                   LeafTest leaf_test, std::type_identity<BoxTest> = {}) {
     // The node test widens its bounds for distances ahead of the origin only: a query that reached
     // behind it could lose a box there.
     assert(ray_t.min >= 0);
@@ -285,7 +285,7 @@ template <std::size_t Width, BvhLeafTest LeafTest, BvhChildTest<Width> ChildTest
     if (!topology.bounds.intersect(r.origin(), inv_dir, Interval(ray_t.min, closest))) return std::nullopt;
 
     // After the root's box, so a ray that misses the tree does not pay for the preparation.
-    const ChildTest child_test(r.origin(), inv_dir);
+    const BoxTest box_test(r.origin(), inv_dir);
 
     // (Width - 1) deferred children per level at most, and no tree is deeper than bvh_max_depth.
     // Left uninitialized on purpose - its entries are trivial - so a query does not pay for clearing it.
@@ -310,7 +310,7 @@ template <std::size_t Width, BvhLeafTest LeafTest, BvhChildTest<Width> ChildTest
             count_node_tests(Width); // Every slot is tested, empty ones included: that is the work this step does
 
             std::array<Float, Width> t_enter; // NOLINT(cppcoreguidelines-pro-type-member-init): only slots hit are read
-            const std::uint32_t hits = child_test(node, Interval(ray_t.min, closest), t_enter);
+            const std::uint32_t hits = box_test(node, Interval(ray_t.min, closest), t_enter);
             if (hits != 0) {
                 std::array<std::uint32_t, Width> order; // NOLINT(cppcoreguidelines-pro-type-member-init): only the first count are read
                 std::size_t count = 0;

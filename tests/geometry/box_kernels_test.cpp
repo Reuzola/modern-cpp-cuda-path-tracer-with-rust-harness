@@ -1,4 +1,4 @@
-#include "pt/geometry/node_kernels.hpp"
+#include "pt/geometry/box_kernels.hpp"
 #include "pt/geometry/primitive_kind.hpp"
 #include "pt/geometry/wide_bvh.hpp"
 #include "pt/math/aabb.hpp"
@@ -42,9 +42,9 @@ const Interval visible{0.0_f, pt::infinity};
 #if defined(__x86_64__)
 // The same source compiled for AVX2, at every width: the engine compiles it so at its own width only.
 template <std::size_t Width>
-class Avx2ChildTest {
+class Avx2BoxTest {
 public:
-    __attribute__((target("avx2"))) Avx2ChildTest(const Point3& origin, const Vec3& inv_dir) noexcept : test_(origin, inv_dir) {}
+    __attribute__((target("avx2"))) Avx2BoxTest(const Point3& origin, const Vec3& inv_dir) noexcept : test_(origin, inv_dir) {}
 
     [[nodiscard]] __attribute__((target("avx2"))) std::uint32_t operator()(const pt::WideBvhNode<Width>& node, const Interval& ray_t,
                                                                            std::array<Float, Width>& t_enter) const noexcept {
@@ -52,7 +52,7 @@ public:
     }
 
 private:
-    pt::VectorChildTest<Width> test_;
+    pt::VectorBoxTest<Width> test_;
 };
 #endif
 
@@ -80,9 +80,9 @@ template <typename Test, std::size_t Width>
 
 template <std::size_t Width>
 void require_every_build_agrees(const pt::WideBvhNode<Width>& node, const Ray& r, const Interval& ray_t) {
-    REQUIRE(agrees_with_boxes<pt::VectorChildTest<Width>>(node, r, ray_t));
+    REQUIRE(agrees_with_boxes<pt::VectorBoxTest<Width>>(node, r, ray_t));
 #if defined(__x86_64__)
-    if (pt::cpu_supports(pt::Isa::avx2)) REQUIRE(agrees_with_boxes<Avx2ChildTest<Width>>(node, r, ray_t));
+    if (pt::cpu_supports(pt::Isa::avx2)) REQUIRE(agrees_with_boxes<Avx2BoxTest<Width>>(node, r, ray_t));
 #endif
 }
 
