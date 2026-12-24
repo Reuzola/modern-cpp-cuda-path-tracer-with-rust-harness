@@ -144,14 +144,14 @@ Statistics and timing may be quoted together only from the same record.
   one per object placed under transforms, however many place it. Groups and
   meshes dissolve into the tree holding them; nested transforms compose.
 - **Nodes / Leaves** — size of the flat node array / leaves, each a contiguous
-  range of primitives. In a wide tree a node has up to four children, and a
+  range of primitives. In a wide tree a node has up to eight children, and a
   leaf is one of them rather than a node of its own.
 - **Depth** — the longest root-to-node path; a single-node tree is depth 0.
 - **Build** — construction time over all trees, including reading primitive
   bounds and copying each tree’s primitives into leaf order.
 - **Node tests/ray** — box tests per ray query: each tree's root, every child
   slot of a node entered — tested before descending, empty slots included —
-  and each medium's box.
+  and every slot of the packets of four that hold the media's boxes.
 - **Node visits/ray** — nodes entered per ray query, each one read of the node
   array; a leaf, held in its parent's slot, costs none. Not in the baseline
   tables.
@@ -344,8 +344,8 @@ Sixteen is the only size that passes. At 32 the pass tail grows. Below 16,
 `earth` and `quads`, at about 100 ns per pixel, pay for cache lines shared
 between threads — the tile counter and tile edges in the accumulator, not
 separated. Anything that makes a pixel cheaper widens that set, so a smaller
-tile must not be chosen without remeasuring. The choice has not been re-derived
-since the self-intersection fix or the move to native Linux.
+tile must not be chosen without remeasuring. Checked again on native Linux on
+2026-12-24, with the vector node test: 8 was 1.0% slower and 32 1.6%.
 
 ## The interactive viewer
 
@@ -421,12 +421,26 @@ intersection, are in this file's history. What is worth keeping:
   the same seed 10 of 13 images are bit-identical between the two revisions;
   the other three differ at least 250 times less than two seeds of one
   revision do (8×8 block RMSE).
-- Build prices, swept again on four-wide trees: a primitive test at three
-  quarters of a node visit keeps a tree out of scenes too small to need one —
-  `perlin_spheres` 10.7% and `cornell_box` 3.0% faster — and lowers the
-  one-thread geometric mean by 1.5%. Half a visit lost `gilded_orrery` by
-  5.9%, and a quad at half alone by 10%. Bins from 16 to 32 stayed within 0.6%
-  of 12 at up to 29% more build time; leaf caps from 6 to 16 changed nothing.
+- The vector node test and the eight-wide tree, against scalar tests over a
+  four-wide one, 2026-12-24: 29% faster on one thread and 27% on sixteen by
+  geometric mean; `argent_weave` 62%, `gilded_orrery` 54%, `neon_cathedral` 49%
+  on one. Scenes of one or two spheres did not change on one thread. The
+  baseline kernels, vectorised from the same source, gain 25%. With scalar
+  tests, eight-wide had lost to four-wide.
+- 256-bit node tests cost clock speed under a power limit. Against two 128-bit
+  halves they are 3.1% faster on one thread and 2.6% slower on sixteen, where
+  the cores drop from about 3.9 to 3.7 GHz at 3% fewer cycles. They were kept
+  for machines with more headroom. Cycle counts cannot show this: time a vector
+  change in seconds, on every core.
+- Build prices, swept on eight-wide trees: pricing by kind beat the best single
+  price by 2%. A quad at two visits splits a closed room's walls (`cornell_box`
+  15% faster than at one); a sphere at one splits overlapping spheres for
+  nothing (`perlin_spheres` 9% slower). Triangle and instance prices barely
+  matter. A medium's boundary pays double per visit, which keeps a box in the
+  one leaf that is scanned once: 6% on `cornell_smoke`. Bins and leaf caps were
+  last swept on four-wide trees, and larger ones gained nothing.
+- Media boxes tested in packets of four: `cornell_smoke` 7.5% faster on one
+  thread, `showcase` 5.4% on sixteen.
 - `showcase` renders 2.2% faster with its ground in a transform of its own:
   rays above the ground then skip a tree they otherwise share with it, 8% fewer
   tests per query. The instance's price is not the cause. Binning along all
