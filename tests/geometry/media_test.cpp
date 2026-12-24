@@ -16,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -244,4 +245,28 @@ TEST_CASE("a medium whose boundary holds nothing keeps its id when it is left ou
     const std::optional<MediumEvent> event = media.nearest_scattering(forward, visible, sampler);
     REQUIRE(event);
     REQUIRE(event->medium == 1);
+}
+
+TEST_CASE("a ray that is not finite finds no medium in the slots a packet leaves empty", "[geometry][media]") {
+    constexpr Float nan = std::numeric_limits<Float>::quiet_NaN();
+    const Sphere cloud{Point3(0, 0, 5), 1.0_f, pt::MaterialRef{}};
+
+    // Every slab distance of these rays is NaN, which the conservative box test keeps: they are let into every slot,
+    // the empty ones included, and a slot past the last medium must not be taken for one.
+    const std::array<Ray, 2> rays{Ray(Point3(nan, nan, nan), Vec3(0, 0, 1)), Ray(Point3(0, 0, 0), Vec3(nan, nan, nan))};
+
+    // One medium to five: a first packet at every fill, and a second that holds a single one.
+    for (int count = 1; count <= 5; ++count) {
+        std::vector<ConstantMedium> clouds;
+        clouds.reserve(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i)
+            clouds.emplace_back(top_level_of({&cloud}), 1.0_f, pt::MaterialRef{});
+        const Media media(std::move(clouds));
+
+        for (const Ray& r : rays) {
+            CAPTURE(count);
+            Sampler sampler = make_sampler(609);
+            REQUIRE_FALSE(media.nearest_scattering(r, visible, sampler));
+        }
+    }
 }

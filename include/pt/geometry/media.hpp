@@ -1,6 +1,6 @@
 #pragma once
+#include "pt/geometry/box_packet.hpp"
 #include "pt/geometry/constant_medium.hpp"
-#include "pt/math/aabb.hpp"
 #include "pt/math/interval.hpp"
 #include "pt/math/scalar.hpp"
 #include <cstddef>
@@ -50,9 +50,14 @@ public:
     void fill(const MediumEvent& event, const Ray& r, HitRecord& rec) const noexcept;
 
 private:
+    // Four floats fill one vector register on every instruction set, so the walk needs no kernels of its own.
+    static constexpr std::size_t packet_width = 4;
+
     std::vector<ConstantMedium> media_; // Indexed by id
     std::vector<std::uint32_t> live_;   // Ids of the media whose boundary holds anything, ascending
-    std::vector<Aabb> boxes_;           // boxes_[k] bounds medium live_[k]
+
+    // Slot s of packet p bounds medium live_[p * packet_width + s]. The last packet may have empty slots.
+    std::vector<BoxPacket<packet_width>> boxes_;
 
     // The query once there are media. Out of line so that the test above is all a scene without them pays per segment.
     [[nodiscard]] std::optional<MediumEvent> walk(const Ray& r, const Interval& ray_t, Sampler& sampler) const;
